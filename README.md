@@ -1,7 +1,21 @@
 # Water Pet
 
-A small, local-only desktop hydration companion. The first milestone targets macOS:
-a transparent, always-on-top, draggable CSS pet with water reminders.
+A small, local-only desktop hydration companion for macOS. It stays hidden until
+a water reminder is due, walks in, waves a bottle, and leaves after your response.
+
+## Architecture audit and evolution
+
+The starting implementation already provided a sandboxed transparent Electron
+window, sender-checked typed preload APIs, validated local JSON preferences, a
+testable main-process timer, and a reusable CSS avatar. Those foundations remain.
+Its limitations were an always-visible pet, a combined timing/lifecycle class,
+unlimited snoozes, and in-memory-only reminder deadlines.
+
+The evolved design separates a pure reminder state machine, a timestamp-based
+background scheduler, atomic local persistence, and an independent renderer
+animation engine. Main owns reminder IDs, snooze rules, and all deadlines. React
+only presents snapshots and submits reminder-specific actions. Preferences and
+reminder state are committed together before an accepted transition is published.
 
 ## Recommended IDE Setup
 
@@ -44,39 +58,96 @@ pass mouse input through to other applications on macOS and Windows.
 
 ### Using your pet
 
-- The first reminder appears after 45 minutes. Click the droplet control or choose
-  **Remind me now** in the menu-bar tray to try one immediately.
-- **I drank water!** plays drinking, then happy, then starts a fresh interval.
-- **Snooze** dismisses the bubble for 10 minutes by default.
-- The gear opens local settings: interval (1–1440 minutes), snooze (1–240 minutes),
-  size (80–180px), reminders on/off, and optional active hours. Save to apply.
-- Active hours use local time, include the start and exclude the end, and support
-  overnight ranges. They are disabled by default. Overdue reminders wait until
-  active hours; wake from sleep produces at most one outstanding reminder.
-- Use the menu-bar tray to show the pet, open settings, or **Quit Water Pet**.
-  The macOS Dock icon is intentionally hidden.
+- The pet and its native window are hidden between reminders. Use the menu-bar
+  tray to open **Settings**, **Remind me now**, or **Quit Water Pet**. The Dock icon
+  remains hidden. There is no permanent desktop toolbar.
+- The first regular reminder is due after 45 minutes. It walks in, waves its
+  bottle, and says **Hey, time to hydrate!**.
+- Choose **I drank water!** to celebrate with **Yay! Good job!**, walk out, reset
+  escalation, and schedule the next regular reminder.
+- Choose **Remind me in 10 minutes** to nod, say **Okay, I'll be back!**, walk out,
+  increment the snooze count, and schedule the next reminder.
+- After one snooze: **It's been 10 minutes. Hydrate now!** with the same actions.
+- After two snoozes: an angry pet says **You've snoozed me twice already!** and
+  offers **only** confirmation. Both the UI and main-process rules forbid a third
+  snooze. The pet waits for confirmation while the schedule remains active.
+- Drag the visible pet to save its position. Settings can reset it to the bottom
+  left or right. Coordinates are clamped to available displays after changes.
+- Settings support interval (1–1440 minutes), snooze (1–240 minutes), avatar size
+  (80–180px), enabled/disabled, active days/hours, avatar selection, position, and
+  five custom messages. Only the built-in Droplet avatar is currently registered.
+- Messages are plain text (1–160 characters). `{snoozeMinutes}` expands to the
+  duration of the last accepted snooze. Defaults use exactly the wording above;
+  changing the snooze setting changes the button and actual duration.
 
-Settings are validated and atomically saved to `preferences.json` in Electron's
-`userData` directory (normally `~/Library/Application Support/water-pet` on macOS).
-Storage failures are reported, not silently discarded. Invalid settings prevent
-startup with an error; rename the file to recover defaults.
+### Scheduling and persistence
+
+- Countdown intervals start when the pet finishes walking out. A snooze captures
+  its duration when accepted, so changing settings cannot alter that countdown.
+- Active days use local weekdays (Sunday = 0). Active hours include the start and
+  exclude the end; overnight hours belong to their **starting** day. With Monday
+  22:00–06:00, Tuesday at 03:00 is included. All days are active by default, with
+  the hours restriction disabled.
+- Outside active times, the pet hides without forgetting escalation. An accepted
+  response is settled once, even if an active window ends during its animation.
+- Disabling reminders hides the pet and pauses delivery without clearing snooze
+  history. Enabling resumes the persisted deadline, deferring it to an active time
+  if necessary. Changing a regular interval rebases a hidden regular countdown;
+  it does not change a snoozed countdown.
+- Sleep/wake and restarts reconcile timestamps. Missed intervals never generate
+  a backlog. Interrupted response animations settle using their original exit
+  time; an overdue next reminder starts at most one fresh entrance.
+- Each entrance has a persisted ID. Actions carry that ID and are accepted only
+  in an actionable phase, preventing duplicate clicks and stale renderer actions.
+
+Settings and the complete reminder lifecycle are validated and atomically saved
+together in `water-pet.json` inside Electron's `userData` directory (normally
+`~/Library/Application Support/water-pet` on macOS). Existing `preferences.json`
+is migrated on first launch without modifying the legacy file. Storage failures
+are reported; failed writes consume neither an action nor a snooze. Invalid files
+stop startup explicitly rather than silently erasing reminder history. To recover,
+back up/rename the invalid file; a remaining legacy file is imported again.
 
 ### Architecture
 
-- `src/main/index.ts`: floating window, tray, wake handling, and sender-checked IPC.
-- `src/main/reminders.ts`: main-process wall-clock scheduler and confirmation
-  lifecycle; independent of React, with an injectable clock for tests.
-- `src/main/settings.ts`: local validated JSON persistence.
+- `src/main/reminder-state.ts`: pure state transitions, action validation,
+  escalation rules, animation deadlines, and persisted-state validation.
+- `src/main/reminders.ts`: independent background scheduler with an injectable
+  clock, active-calendar evaluation, persistence-before-publication, and wake
+  reconciliation. It never depends on mounted React components.
+- `src/main/index.ts`: hidden/floating native window, tray, display positioning,
+  wake handling, and sender-checked IPC.
+- `src/main/settings.ts`: atomic local state/preferences persistence and migration.
 - `src/shared/`: settings schema/defaults and typed IPC contracts.
 - `src/preload/`: only the narrow `window.waterPet` bridge; no generic IPC,
   filesystem, Node.js, or Electron API is exposed.
-- `src/renderer/src/avatar/`: avatar component registry with idle, reminder,
-  drinking, and happy visual states. A future PNG/frame-sequence component can
-  implement the same visual contract without changing the scheduler.
-- `src/renderer/src/`: pet controls, speech bubble, and compact settings popover.
+- `src/renderer/src/avatar/engine.ts`: presentation mapping for all eight visual
+  states and message selection, independent of timing and scheduling.
+- `src/renderer/src/avatar/Avatar.tsx`: configurable avatar component registry;
+  new CSS/PNG/frame-sequence components can implement the same visual contract.
+- `src/renderer/src/App.tsx`: snapshot subscription, action submission, and one
+  moving group containing both the avatar and its speech bubble. CSS animation
+  progress uses main-process phase timestamps; no animation-end event can advance
+  reminder rules.
+- `src/renderer/src/components/Settings.tsx`: compact, scrollable settings panel.
 
 The renderer is sandboxed with context isolation, no Node integration, blocked
 navigation/popups, and a content security policy.
+
+### State transitions
+
+| State            | Next transition                                                      |
+| ---------------- | -------------------------------------------------------------------- |
+| Hidden           | A due, eligible deadline starts walk-in (1.1s)                       |
+| Entering         | Wave the water bottle (1s)                                           |
+| Waving           | Idle prompt, or angry prompt after two snoozes                       |
+| Awaiting / Angry | Confirmation → celebrate; snooze → nod (ordinary prompt only)        |
+| Acknowledging    | Show acknowledgment for 1.4s, then walk out                          |
+| Celebrating      | Show celebration for 1.8s, then walk out                             |
+| Leaving          | After 1.1s, hide, update snooze count, and persist the next deadline |
+
+Avatar states are `hidden`, `walk-in`, `idle`, `wave-bottle`, `nod`, `celebrate`,
+`angry`, and `walk-out`. The main process controls lifecycle timing, not CSS.
 
 ### Checks
 
@@ -87,8 +158,9 @@ npm run lint
 npm run build
 ```
 
-The automated tests cover reminder timing, confirmation phases, snooze, sleep/wake,
-disabled reminders, active-hour boundaries, and invalid preferences.
+The automated tests cover full two-snooze escalation, mandatory third confirmation,
+exact default messages, duplicate/stale actions, persisted restarts, sleep/wake,
+active days/overnight hours, failed-write retries, legacy migration, and validation.
 
 ### Build
 
@@ -115,11 +187,9 @@ The bundle is written under `dist/mac-arm64` on Apple Silicon.
 ### Milestone limitations
 
 - Only the built-in CSS Droplet avatar is implemented. PNG uploads, animation
-  packs, other reminder types, custom messages, and auto-updates are future work.
-- Preferences persist; window position, snooze, and reminder deadlines do not
-  survive quitting. Restarting begins a fresh interval.
+  packs, other reminder types, and auto-updates remain future work.
 - Native window dimensions are fixed; character size changes inside that window.
-  The settings popover temporarily replaces the pet, not a separate dashboard.
+  Settings temporarily replace the pet; scheduling continues in the background.
 - Workspace/full-screen visibility depends on macOS and the foreground app.
   Windows/Linux packaging and native interaction have not been verified.
 - The tray/app icons are still template artwork. macOS distribution needs your
@@ -127,4 +197,5 @@ The bundle is written under `dist/mac-arm64` on Apple Silicon.
 - One transitive Windows packaging dependency (`electron-winstaller`) had its
   install script blocked by npm's existing policy during setup. It is not needed
   for the macOS development milestone; Windows packaging is not verified.
+
 # water-pet
