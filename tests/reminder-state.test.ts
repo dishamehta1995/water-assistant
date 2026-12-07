@@ -8,7 +8,7 @@ import {
   PHASE_DURATION
 } from '../src/main/reminder-state.ts'
 import { DEFAULT_PREFERENCES } from '../src/shared/preferences.ts'
-import type { ReminderState } from '../src/shared/contracts.ts'
+import type { Preferences, ReminderState } from '../src/shared/contracts.ts'
 import { getPresentation } from '../src/renderer/src/avatar/engine.ts'
 
 const preferences = DEFAULT_PREFERENCES
@@ -22,6 +22,34 @@ function arrive(state: ReminderState): ReminderState {
   assert.equal(waving.phase, 'waving')
   return advanceReminder(waving, preferences, waving.transitionAt!, true)
 }
+
+test('My Pet has time for repeated walking cycles without changing snooze countdowns', () => {
+  const myPet: Preferences = { ...preferences, selectedAvatar: 'my-pet' }
+  const initial = initialReminder(myPet, start)
+  const entering = advanceReminder(initial, myPet, initial.nextReminderAt!, true)
+  assert.equal(entering.transitionAt! - entering.phaseStartedAt, 2600)
+  assert.equal(
+    advanceReminder(entering, myPet, entering.phaseStartedAt + 2000, true).phase,
+    'entering'
+  )
+  const waving = advanceReminder(entering, myPet, entering.transitionAt!, true)
+  const awaiting = advanceReminder(waving, myPet, waving.transitionAt!, true)
+  const nodding = actOnReminder(
+    awaiting,
+    myPet,
+    'snooze',
+    awaiting.reminderId,
+    awaiting.phaseStartedAt
+  )
+  const leaving = advanceReminder(nodding, myPet, nodding.transitionAt!, true)
+  assert.equal(leaving.transitionAt! - leaving.phaseStartedAt, 2600)
+  assert.equal(advanceReminder(leaving, myPet, leaving.transitionAt! - 1, true).phase, 'leaving')
+  const done = advanceReminder(leaving, myPet, leaving.transitionAt!, true)
+  assert.equal(done.snoozeCount, 1)
+  assert.equal(done.nextReminderAt, leaving.transitionAt! + 10 * 60_000)
+  const paused = advanceReminder(nodding, myPet, nodding.transitionAt!, false)
+  assert.equal(paused.nextReminderAt, done.nextReminderAt)
+})
 
 test('complete cycle: two snoozes, mandatory third confirmation, celebration, departure, fresh interval', () => {
   let state = arrive(initialReminder(preferences, start))

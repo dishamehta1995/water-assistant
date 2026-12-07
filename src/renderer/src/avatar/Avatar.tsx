@@ -1,9 +1,15 @@
 import type { ComponentType, CSSProperties } from 'react'
 import type { Preferences } from '../../../shared/contracts'
 import type { AvatarAnimation } from './engine'
+import { getAvatarSize } from './engine'
+import { FrameAvatar } from './FrameAvatar'
 
-interface CharacterProps {
-  animation: AvatarAnimation
+export interface CharacterProps {
+  animation: Exclude<AvatarAnimation, 'hidden'>
+  phaseStartedAt: number
+  phaseDuration: number
+  side: Preferences['screenPosition']['side']
+  onError: (error: Error) => void
 }
 
 function Droplet({ animation }: CharacterProps): React.JSX.Element {
@@ -45,17 +51,26 @@ function Droplet({ animation }: CharacterProps): React.JSX.Element {
 
 // Each avatar owns its visuals; reminder timing never enters an avatar component.
 const avatars: Record<Preferences['selectedAvatar'], ComponentType<CharacterProps>> = {
-  droplet: Droplet
+  droplet: Droplet,
+  'my-pet': FrameAvatar
 }
 
 export function Avatar({
   avatar,
   animation,
-  size
+  size,
+  phaseStartedAt,
+  phaseDuration,
+  side,
+  onError
 }: {
   avatar: Preferences['selectedAvatar']
   animation: AvatarAnimation
   size: number
+  phaseStartedAt: number
+  phaseDuration: number
+  side: Preferences['screenPosition']['side']
+  onError: (error: Error) => void
 }): React.JSX.Element {
   const Character = avatars[avatar]
   if (animation === 'hidden') return <></>
@@ -66,10 +81,17 @@ export function Avatar({
       role="img"
       aria-label={`Water Pet, ${animation}. Drag to move.`}
       title="Drag me anywhere"
-      style={{ '--pet-size': `${size}px` } as CSSProperties}
+      style={{ '--pet-size': `${getAvatarSize(avatar, size)}px` } as CSSProperties}
     >
-      <Character animation={animation} />
-      <div className="pet-shadow" />
+      <Character
+        key={`${animation}:${phaseStartedAt}`}
+        animation={animation}
+        phaseStartedAt={phaseStartedAt}
+        phaseDuration={phaseDuration}
+        side={side}
+        onError={onError}
+      />
+      {avatar === 'droplet' && <div className="pet-shadow" />}
     </div>
   )
 }

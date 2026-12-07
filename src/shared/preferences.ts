@@ -1,4 +1,5 @@
 import type { Preferences } from './contracts'
+import { AVATAR_OPTIONS } from './contracts.ts'
 
 export const DEFAULT_PREFERENCES: Preferences = {
   reminderIntervalMinutes: 45,
@@ -41,6 +42,7 @@ export function validatePreferences(value: unknown): Preferences {
   const hours = value.activeHours
   const position = value.screenPosition
   const messages = value.messages
+  const avatar = AVATAR_OPTIONS.find((option) => option.id === value.selectedAvatar)
   if (
     typeof value.remindersEnabled !== 'boolean' ||
     typeof hours.enabled !== 'boolean' ||
@@ -49,7 +51,7 @@ export function validatePreferences(value: unknown): Preferences {
     !/^([01]\d|2[0-3]):[0-5]\d$/.test(hours.start) ||
     !/^([01]\d|2[0-3]):[0-5]\d$/.test(hours.end) ||
     (hours.enabled && hours.start === hours.end) ||
-    value.selectedAvatar !== 'droplet'
+    !avatar
   ) {
     throw new Error('Choose a supported avatar and valid, distinct active-hour times.')
   }
@@ -81,7 +83,7 @@ export function validatePreferences(value: unknown): Preferences {
     characterSize: integer(value.characterSize, 80, 180, 'Character size'),
     remindersEnabled: value.remindersEnabled,
     activeHours: { enabled: hours.enabled, start: hours.start, end: hours.end },
-    selectedAvatar: value.selectedAvatar,
+    selectedAvatar: avatar.id,
     activeDays: [...value.activeDays],
     screenPosition: {
       side: position.side,

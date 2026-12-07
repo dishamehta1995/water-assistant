@@ -37,13 +37,36 @@ button.secondary:hover:not(:disabled) {
 }
 .avatar-drag {
   position: absolute;
-  bottom: 34px;
+  bottom: var(--avatar-bottom);
   left: 50%;
   width: var(--pet-size);
-  height: calc(var(--pet-size) + 12px);
+  height: calc(var(--pet-size) + var(--avatar-footroom));
   transform: translateX(-50%);
   -webkit-app-region: drag;
   cursor: grab;
+}
+.frame-avatar {
+  position: relative;
+  display: block;
+  width: var(--pet-size);
+  height: var(--pet-size);
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.frame-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  opacity: 0;
+}
+.frame-avatar img.is-current {
+  opacity: 1;
+}
+.frame-avatar.is-mirrored {
+  transform: scaleX(-1);
 }
 .droplet {
   position: relative;
@@ -285,63 +308,87 @@ button.secondary:hover:not(:disabled) {
 }
 .speech-bubble {
   position: absolute;
-  width: 306px;
-  left: 27px;
-  border: 1px solid #d5eaf2;
-  border-radius: 20px;
-  background: #f8fdff;
-  padding: 17px;
-  box-shadow: 0 4px 16px #163a5714;
+  bottom: calc(var(--pet-size) + var(--avatar-footroom) + var(--avatar-bottom) + 29px);
+  width: min(288px, calc(100% - 24px));
+  left: 50%;
+  translate: -50% 0;
+  border: 2px solid #23465b;
+  border-radius: 26px 30px 24px 28px / 24px 22px 28px 26px;
+  background: #fffdf7;
+  padding: 13px 15px;
+  box-shadow: 3px 4px 0 #23465b30;
+  font-family: 'Chalkboard SE', 'Comic Sans MS', cursive;
   text-align: center;
   animation: appear 180ms ease-out;
 }
+.speech-bubble::before,
 .speech-bubble::after {
   content: '';
   position: absolute;
-  bottom: -9px;
-  left: calc(50% - 8px);
-  width: 16px;
-  height: 16px;
-  background: #f8fdff;
-  border-right: 1px solid #d5eaf2;
-  border-bottom: 1px solid #d5eaf2;
-  transform: rotate(45deg);
+  top: 100%;
+  left: calc(50% - 12px);
+  width: 28px;
+  height: 24px;
+  background: #23465b;
+  clip-path: polygon(0 0, 100% 0, 20% 100%);
+}
+.speech-bubble::after {
+  top: calc(100% - 2px);
+  left: calc(50% - 9px);
+  width: 22px;
+  height: 21px;
+  background: #fffdf7;
 }
 .speech-bubble p {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
   overflow-wrap: anywhere;
+  max-height: max(36px, calc(100vh - var(--pet-size) - 210px));
+  overflow-y: auto;
 }
 .reminder-actions {
-  display: grid;
-  gap: 7px;
-  margin-top: 13px;
-  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.reminder-actions button {
+  max-width: 100%;
+  border: 1px solid #23465b;
+  border-radius: 12px;
+  padding: 5px 10px;
+  line-height: 16px;
+  box-shadow: 1px 2px 0 #23465b26;
 }
 .pet-toolbar {
   position: absolute;
-  bottom: 0;
-  left: calc(50% - 18px);
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
+  bottom: calc(var(--pet-size) + var(--avatar-footroom) + var(--avatar-bottom) - 36px);
+  left: min(calc(50% + var(--toolbar-offset)), calc(100% - 38px));
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
   background: #f8fdfff0;
   border: 1px solid #dcecf2;
-  border-radius: 22px;
-  padding: 0 3px;
+  border-radius: 50%;
 }
 .pet-caption {
   font-size: 11px;
   color: #597485;
 }
 .tool-button {
-  padding: 4px 8px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   background: transparent;
   color: #36576a;
   font-size: 18px;
+  line-height: 1;
   border-radius: 50%;
 }
 .tool-button:hover:not(:disabled) {

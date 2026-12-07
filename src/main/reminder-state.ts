@@ -8,6 +8,10 @@ export const PHASE_DURATION = {
   leaving: 1100
 } as const
 
+function walkDuration(preferences: Preferences): number {
+  return preferences.selectedAvatar === 'my-pet' ? 2600 : PHASE_DURATION.entering
+}
+
 export function initialReminder(preferences: Preferences, now: number): ReminderState {
   return {
     phase: 'hidden',
@@ -56,7 +60,7 @@ export function advanceReminder(
       const exitAt =
         state.phase === 'leaving'
           ? state.transitionAt!
-          : state.transitionAt! + PHASE_DURATION.leaving
+          : state.transitionAt! + walkDuration(preferences)
       return finishExit(state, preferences, exitAt)
     }
     return {
@@ -71,7 +75,7 @@ export function advanceReminder(
       if (next.nextReminderAt === null || next.nextReminderAt > now) return next
       // Only a new entrance is anchored to now; overdue animations finish on their original timeline.
       return {
-        ...enterPhase(next, 'entering', now, PHASE_DURATION.entering),
+        ...enterPhase(next, 'entering', now, walkDuration(preferences)),
         reminderId: next.reminderId + 1,
         nextReminderAt: null
       }
@@ -87,7 +91,7 @@ export function advanceReminder(
         break
       case 'acknowledging':
       case 'celebrating':
-        next = enterPhase(next, 'leaving', at, PHASE_DURATION.leaving)
+        next = enterPhase(next, 'leaving', at, walkDuration(preferences))
         break
       case 'leaving':
         next = finishExit(next, preferences, at)

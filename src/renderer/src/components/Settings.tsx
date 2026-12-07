@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Preferences } from '../../../shared/contracts'
-import { AVATAR_OPTIONS } from '../avatar/engine'
+import { AVATAR_OPTIONS } from '../../../shared/contracts'
+import { getAvatarSize } from '../avatar/engine'
 
 interface Props {
   preferences: Preferences
@@ -102,12 +103,13 @@ export function Settings({
           </label>
         </div>
         <label>
-          Character size <span className="muted">{size}px</span>
+          Character size <span className="muted">{getAvatarSize(avatar, size)}px</span>
           <input
             type="range"
             min="80"
             max="180"
             value={size}
+            aria-valuetext={`${getAvatarSize(avatar, size)} pixels`}
             onChange={(e) => setSize(Number(e.target.value))}
           />
         </label>

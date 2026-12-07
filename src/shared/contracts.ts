@@ -1,3 +1,10 @@
+export const AVATAR_OPTIONS = [
+  { id: 'droplet', label: 'Droplet' },
+  { id: 'my-pet', label: 'My Pet' }
+] as const
+
+export type AvatarId = (typeof AVATAR_OPTIONS)[number]['id']
+
 export interface Preferences {
   reminderIntervalMinutes: number
   snoozeMinutes: number
@@ -8,7 +15,7 @@ export interface Preferences {
     start: string
     end: string
   }
-  selectedAvatar: 'droplet'
+  selectedAvatar: AvatarId
   activeDays: number[]
   screenPosition: {
     side: 'left' | 'right'

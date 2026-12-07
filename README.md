@@ -74,11 +74,14 @@ pass mouse input through to other applications on macOS and Windows.
 - Drag the visible pet to save its position. Settings can reset it to the bottom
   left or right. Coordinates are clamped to available displays after changes.
 - Settings support interval (1–1440 minutes), snooze (1–240 minutes), avatar size
-  (80–180px), enabled/disabled, active days/hours, avatar selection, position, and
-  five custom messages. Only the built-in Droplet avatar is currently registered.
+  (Droplet: 80–180px; My Pet: 160–360px), enabled/disabled, active days/hours, avatar selection, position, and
+  five custom messages. Choose **My Pet** to use the bundled PNG character, or
+  **Droplet** to keep the original CSS character. Existing selections are preserved.
 - Messages are plain text (1–160 characters). `{snoozeMinutes}` expands to the
   duration of the last accepted snooze. Defaults use exactly the wording above;
   changing the snooze setting changes the button and actual duration.
+- Comic-style speech bubbles use compact action buttons. The settings shortcut
+  sits beside the avatar's upper-right corner and moves with it.
 
 ### Scheduling and persistence
 
@@ -124,7 +127,10 @@ back up/rename the invalid file; a remaining legacy file is imported again.
 - `src/renderer/src/avatar/engine.ts`: presentation mapping for all eight visual
   states and message selection, independent of timing and scheduling.
 - `src/renderer/src/avatar/Avatar.tsx`: configurable avatar component registry;
-  new CSS/PNG/frame-sequence components can implement the same visual contract.
+  both CSS and PNG-frame characters implement the same visual contract.
+- `src/renderer/src/avatar/FrameAvatar.tsx`: frame playback and active-sequence
+  preloading. Playback follows phase timestamps, stops on unmount, and respects
+  reduced-motion preferences. Asset failures are shown in the existing error UI.
 - `src/renderer/src/App.tsx`: snapshot subscription, action submission, and one
   moving group containing both the avatar and its speech bubble. CSS animation
   progress uses main-process phase timestamps; no animation-end event can advance
@@ -134,17 +140,42 @@ back up/rename the invalid file; a remaining legacy file is imported again.
 The renderer is sandboxed with context isolation, no Node integration, blocked
 navigation/popups, and a content security policy.
 
+### Bundled PNG avatar
+
+The forty numbered frames live under `src/renderer/src/assets/avatars/my-pet/`.
+Open tray **Settings → Avatar → My Pet → Save**, then choose **Remind me now**
+from the tray to preview the character.
+
+`src/renderer/src/avatar/my-pet.ts` explicitly imports the required numbered PNGs
+and configures playback. Missing files fail the build; extra sprite sheets and
+macOS metadata files are not imported or bundled. Original artwork is not modified.
+
+- My Pet renders at twice the saved size level, so existing selections immediately
+  become larger (the standard 120 level displays at 240px). Droplet is unchanged.
+  Settings show the displayed pixel size; no stored preferences are rewritten.
+- My Pet's feet sit at the bottom edge of the pet window, compensating for the
+  PNG pack's ground padding. Its bubble and settings shortcut stay aligned with it.
+- Idle, walking, and angry sequences loop. Walking uses 60ms frames (about 17 fps)
+  and 2.6-second entrances/exits, allowing several complete walking cycles.
+- Active-sequence images stay mounted and are decoded before playback. Frame
+  changes use the browser's animation clock instead of swapping image URLs.
+- Bottle waving, nodding, and celebration play once, fitted to the existing
+  main-process phase duration, then hold the last frame.
+- Walking frames face left by default and are mirrored when moving right.
+- Hidden reminders mount no avatar and run no frame playback.
+- Reduced motion freezes the image sequence; reminder timing remains unchanged.
+
 ### State transitions
 
-| State            | Next transition                                                      |
-| ---------------- | -------------------------------------------------------------------- |
-| Hidden           | A due, eligible deadline starts walk-in (1.1s)                       |
-| Entering         | Wave the water bottle (1s)                                           |
-| Waving           | Idle prompt, or angry prompt after two snoozes                       |
-| Awaiting / Angry | Confirmation → celebrate; snooze → nod (ordinary prompt only)        |
-| Acknowledging    | Show acknowledgment for 1.4s, then walk out                          |
-| Celebrating      | Show celebration for 1.8s, then walk out                             |
-| Leaving          | After 1.1s, hide, update snooze count, and persist the next deadline |
+| State            | Next transition                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| Hidden           | A due, eligible deadline starts walk-in (Droplet: 1.1s; My Pet: 2.6s)                                     |
+| Entering         | Wave the water bottle (1s)                                                                                |
+| Waving           | Idle prompt, or angry prompt after two snoozes                                                            |
+| Awaiting / Angry | Confirmation → celebrate; snooze → nod (ordinary prompt only)                                             |
+| Acknowledging    | Show acknowledgment for 1.4s, then walk out                                                               |
+| Celebrating      | Show celebration for 1.8s, then walk out                                                                  |
+| Leaving          | After walking out (Droplet: 1.1s; My Pet: 2.6s), hide, update snooze count, and persist the next deadline |
 
 Avatar states are `hidden`, `walk-in`, `idle`, `wave-bottle`, `nod`, `celebrate`,
 `angry`, and `walk-out`. The main process controls lifecycle timing, not CSS.
@@ -161,6 +192,8 @@ npm run build
 The automated tests cover full two-snooze escalation, mandatory third confirmation,
 exact default messages, duplicate/stale actions, persisted restarts, sleep/wake,
 active days/overnight hours, failed-write retries, legacy migration, and validation.
+Avatar tests cover playback looping, phase-fitting, reduced motion, selection
+compatibility, and PNG frame dimensions/alpha-channel format.
 
 ### Build
 
@@ -186,8 +219,9 @@ The bundle is written under `dist/mac-arm64` on Apple Silicon.
 
 ### Milestone limitations
 
-- Only the built-in CSS Droplet avatar is implemented. PNG uploads, animation
-  packs, other reminder types, and auto-updates remain future work.
+- Droplet and the bundled My Pet frame pack are implemented. Arbitrary avatar
+  uploads, downloadable animation packs, other reminder types, and auto-updates
+  remain future work.
 - Native window dimensions are fixed; character size changes inside that window.
   Settings temporarily replace the pet; scheduling continues in the background.
 - Workspace/full-screen visibility depends on macOS and the foreground app.
