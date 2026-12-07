@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { IPC } from '../shared/contracts'
-import type { PetSnapshot, Preferences, ScreenPoint } from '../shared/contracts'
+import type { PetSnapshot, Preferences } from '../shared/contracts'
 import { ReminderEngine } from './reminders'
 import { resolveUserDataDirectory, SettingsStore } from './settings'
 
@@ -25,31 +25,12 @@ let engine: ReminderEngine | undefined
 let settingsOpen = false
 let windowReady = false
 let quitting = false
-let positionTimer: ReturnType<typeof setTimeout> | undefined
 let pointerInteractive = false
-let dragOrigin: { pointer: ScreenPoint; position: ScreenPoint } | null = null
 
 function syncPointerEvents(): void {
-  mainWindow?.setIgnoreMouseEvents(!settingsOpen && !pointerInteractive && !dragOrigin, {
+  mainWindow?.setIgnoreMouseEvents(!settingsOpen && !pointerInteractive, {
     forward: true
   })
-}
-
-function parseScreenPoint(value: unknown): ScreenPoint {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    !('x' in value) ||
-    !('y' in value) ||
-    typeof value.x !== 'number' ||
-    typeof value.y !== 'number' ||
-    !Number.isFinite(value.x) ||
-    !Number.isFinite(value.y) ||
-    Math.abs(value.x) > 100_000 ||
-    Math.abs(value.y) > 100_000
-  )
-    throw new Error('Invalid drag coordinates.')
-  return { x: Math.round(value.x), y: Math.round(value.y) }
 }
 
 function reportError(error: unknown): void {
@@ -65,7 +46,6 @@ function syncVisibility(snapshot = engine?.getSnapshot()): void {
   if (visible) {
     if (!mainWindow.isVisible()) mainWindow.showInactive()
   } else {
-    dragOrigin = null
     pointerInteractive = false
     syncPointerEvents()
     mainWindow.hide()
@@ -81,43 +61,19 @@ function broadcast(snapshot: PetSnapshot): void {
 
 function keepOnScreen(): void {
   if (!mainWindow) return
+  if (!engine) return
+  const { x, y } = positionFor(engine.getSnapshot().preferences)
   const bounds = mainWindow.getBounds()
-  const area = screen.getDisplayMatching(bounds).workArea
-  const x = Math.round(Math.max(area.x, Math.min(bounds.x, area.x + area.width - bounds.width)))
-  const y = Math.round(Math.max(area.y, Math.min(bounds.y, area.y + area.height - bounds.height)))
   if (x !== bounds.x || y !== bounds.y) mainWindow.setPosition(x, y)
 }
 
 function positionFor(preferences: Preferences): { x: number; y: number } {
-  const { x, y, side } = preferences.screenPosition
-  if (x !== null && y !== null) return { x, y }
+  const { side } = preferences.screenPosition
   const area = screen.getPrimaryDisplay().workArea
   return {
-    x: side === 'right' ? area.x + area.width - WINDOW_WIDTH : area.x,
-    y: area.y + area.height - WINDOW_HEIGHT
+    x: side === 'right' ? Math.max(area.x, area.x + area.width - WINDOW_WIDTH) : area.x,
+    y: Math.max(area.y, area.y + area.height - WINDOW_HEIGHT)
   }
-}
-
-function persistPosition(): void {
-  if (!engine || !mainWindow || quitting) return
-  const { x, y } = mainWindow.getBounds()
-  const preferences = engine.getSnapshot().preferences
-  if (preferences.screenPosition.x === x && preferences.screenPosition.y === y) return
-  engine.updatePreferences({
-    ...preferences,
-    screenPosition: { ...preferences.screenPosition, x, y }
-  })
-}
-
-function savePosition(): void {
-  clearTimeout(positionTimer)
-  positionTimer = setTimeout(() => {
-    try {
-      persistPosition()
-    } catch (error) {
-      reportError(error)
-    }
-  }, 200)
 }
 
 function createWindow(): void {
@@ -132,6 +88,7 @@ function createWindow(): void {
     backgroundColor: '#00000000',
     alwaysOnTop: true,
     resizable: false,
+    movable: false,
     maximizable: false,
     fullscreenable: false,
     hasShadow: false,
@@ -156,10 +113,7 @@ function createWindow(): void {
     windowReady = true
     syncVisibility()
   })
-  window.on('moved', () => {
-    keepOnScreen()
-    savePosition()
-  })
+  window.on('moved', keepOnScreen)
   window.on('close', (event) => {
     if (!quitting) {
       event.preventDefault()
@@ -185,7 +139,6 @@ function createWindow(): void {
 
 function setSettingsOpen(open: boolean): void {
   settingsOpen = open
-  dragOrigin = null
   pointerInteractive = false
   syncVisibility()
   if (!mainWindow) return
@@ -279,32 +232,6 @@ if (!app.requestSingleInstanceLock()) {
         if (typeof value !== 'boolean') throw new Error('Invalid settings visibility.')
         setSettingsOpen(value)
       })
-      handle(IPC.startDrag, (value) => {
-        const pointer = parseScreenPoint(value)
-        if (!mainWindow || !mainWindow.isVisible() || settingsOpen || dragOrigin) {
-          throw new Error('The avatar cannot start dragging right now.')
-        }
-        const [x, y] = mainWindow.getPosition()
-        dragOrigin = { pointer, position: { x, y } }
-        syncPointerEvents()
-      })
-      handle(IPC.moveDrag, (value) => {
-        const pointer = parseScreenPoint(value)
-        if (!mainWindow || !dragOrigin) return
-        const area = screen.getDisplayNearestPoint(pointer).workArea
-        const x = dragOrigin.position.x + pointer.x - dragOrigin.pointer.x
-        const y = dragOrigin.position.y + pointer.y - dragOrigin.pointer.y
-        mainWindow.setPosition(
-          Math.max(area.x, Math.min(x, area.x + area.width - WINDOW_WIDTH)),
-          Math.max(area.y, Math.min(y, area.y + area.height - WINDOW_HEIGHT))
-        )
-      })
-      handle(IPC.endDrag, () => {
-        dragOrigin = null
-        syncPointerEvents()
-        clearTimeout(positionTimer)
-        persistPosition()
-      })
       ipcMain.on(IPC.interactive, (event, value: unknown) => {
         try {
           trusted(event)
@@ -363,12 +290,6 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.on('before-quit', () => {
-  clearTimeout(positionTimer)
-  try {
-    persistPosition()
-  } catch (error) {
-    reportError(error)
-  }
   quitting = true
   engine?.dispose()
   tray?.destroy()

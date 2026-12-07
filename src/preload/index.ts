@@ -9,9 +9,6 @@ const waterAssistant: WaterAssistantAPI = {
   snooze: (reminderId) => ipcRenderer.invoke(IPC.snooze, reminderId),
   remindNow: () => ipcRenderer.invoke(IPC.remindNow),
   setInteractive: (interactive) => ipcRenderer.send(IPC.interactive, interactive),
-  startDrag: (point) => ipcRenderer.invoke(IPC.startDrag, point),
-  moveDrag: (point) => ipcRenderer.invoke(IPC.moveDrag, point),
-  endDrag: () => ipcRenderer.invoke(IPC.endDrag),
   onSnapshot: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: PetSnapshot): void => {
       listener(snapshot)

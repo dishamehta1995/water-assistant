@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { PetSnapshot } from '../../shared/contracts'
 import { Avatar } from './avatar/Avatar'
+import { preloadWalkingFrames } from './avatar/my-pet'
 import { getAvatarSize, getPresentation } from './avatar/engine'
 import { Settings } from './components/Settings'
 
@@ -10,32 +11,29 @@ function ReminderPet({
   busy,
   onDrink,
   onSnooze,
-  onSettings,
   onError
 }: {
   snapshot: PetSnapshot
   busy: boolean
   onDrink: () => void
   onSnooze: () => void
-  onSettings: () => void
   onError: (error: Error) => void
 }): React.JSX.Element {
   const { reminder, preferences } = snapshot
   const presentation = getPresentation(reminder, preferences)
-  const size = getAvatarSize(preferences.selectedAvatar, preferences.characterSize)
-  const isMyPet = preferences.selectedAvatar === 'my-pet'
+  const size = getAvatarSize(preferences.characterSize)
   const [elapsed] = useState(() => Math.max(0, Date.now() - reminder.phaseStartedAt))
   const duration =
     reminder.transitionAt === null ? 0 : reminder.transitionAt - reminder.phaseStartedAt
   const style = {
-    '--travel': preferences.screenPosition.side === 'right' ? '420px' : '-420px',
+    '--walk-direction': preferences.screenPosition.side === 'right' ? 1 : -1,
     '--phase-duration': `${duration}ms`,
     '--phase-delay': `${-elapsed}ms`,
     '--pet-size': `${size}px`,
-    '--avatar-head-inset': isMyPet ? `${(44 * size) / 512}px` : '-8px',
+    '--avatar-head-inset': `${(44 * size) / 512}px`,
     // Keep the PNG pack's 22px ground padding below the window edge.
-    '--avatar-bottom': isMyPet ? `${(-22 * size) / 512}px` : '34px',
-    '--avatar-footroom': isMyPet ? '0px' : '12px'
+    '--avatar-bottom': `${(-22 * size) / 512}px`,
+    '--avatar-footroom': '0px'
   } as CSSProperties
   return (
     <div className={`pet-stage stage-${presentation.animation}`} style={style}>
@@ -58,17 +56,6 @@ function ReminderPet({
               vectorEffect="non-scaling-stroke"
             />
           </svg>
-          <div className="bubble-toolbar">
-            <button
-              type="button"
-              className="tool-button"
-              title="Settings"
-              aria-label="Settings"
-              onClick={onSettings}
-            >
-              ⚙
-            </button>
-          </div>
           <p>{presentation.message}</p>
           {presentation.canConfirm && (
             <div className="reminder-actions">
@@ -124,6 +111,7 @@ function App(): React.JSX.Element {
 
   useEffect(() => {
     if (!window.waterAssistant) return
+    void preloadWalkingFrames().catch(reportFailure)
     let active = true
     const unsubscribe = window.waterAssistant.onSnapshot(acceptSnapshot)
     const unsubscribeSettings = window.waterAssistant.onSettingsVisibility(setSettingsOpen)
@@ -217,7 +205,6 @@ function App(): React.JSX.Element {
               busy={busy}
               onDrink={() => void run(() => window.waterAssistant.drink(reminder.reminderId))}
               onSnooze={() => void run(() => window.waterAssistant.snooze(reminder.reminderId))}
-              onSettings={() => void changeSettings(true)}
               onError={reportFailure}
             />
           )

@@ -8,7 +8,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   characterSize: 120,
   remindersEnabled: true,
   activeHours: { enabled: false, start: '09:00', end: '18:00' },
-  selectedAvatar: 'droplet',
+  selectedAvatar: 'my-pet',
   activeDays: [0, 1, 2, 3, 4, 5, 6],
   screenPosition: { side: 'right', x: null, y: null },
   messages: {
@@ -44,7 +44,8 @@ export function validatePreferences(value: unknown): Preferences {
   const hours = value.activeHours
   const position = value.screenPosition
   const messages = value.messages
-  const avatar = AVATAR_OPTIONS.find((option) => option.id === value.selectedAvatar)
+  const selectedAvatar = value.selectedAvatar === 'droplet' ? 'my-pet' : value.selectedAvatar
+  const avatar = AVATAR_OPTIONS.find((option) => option.id === selectedAvatar)
   if (
     typeof value.remindersEnabled !== 'boolean' ||
     typeof hours.enabled !== 'boolean' ||
@@ -72,6 +73,8 @@ export function validatePreferences(value: unknown): Preferences {
     (position.x === null) !== (position.y === null)
   )
     throw new Error('Choose a valid screen position.')
+  if (position.x !== null) integer(position.x, -100_000, 100_000, 'Horizontal position')
+  if (position.y !== null) integer(position.y, -100_000, 100_000, 'Vertical position')
   const message = (key: keyof Preferences['messages']): string => {
     const text = messages[key]
     if (typeof text !== 'string' || text.trim().length === 0 || text.length > 160) {
@@ -90,8 +93,8 @@ export function validatePreferences(value: unknown): Preferences {
     activeDays: [...value.activeDays],
     screenPosition: {
       side: position.side,
-      x: position.x === null ? null : integer(position.x, -100_000, 100_000, 'Horizontal position'),
-      y: position.y === null ? null : integer(position.y, -100_000, 100_000, 'Vertical position')
+      x: null,
+      y: null
     },
     messages: {
       first: message('first'),

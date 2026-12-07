@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CharacterProps } from './Avatar'
 import { frameIndexAt } from './frame-timing'
-import { MY_PET_SEQUENCES } from './my-pet'
+import { MY_PET_SEQUENCES, walkingAnchor } from './my-pet'
 
 export function FrameAvatar({
   animation,
@@ -11,6 +11,8 @@ export function FrameAvatar({
   onError
 }: CharacterProps): React.JSX.Element {
   const sequence = MY_PET_SEQUENCES[animation]
+  const walking = animation === 'walk-in' || animation === 'walk-out'
+  const [offsets, setOffsets] = useState<readonly number[]>([])
   const [frame, setFrame] = useState(() =>
     frameIndexAt(
       sequence,
@@ -52,7 +54,15 @@ export function FrameAvatar({
       )
     )
       .then(() => {
-        if (active) restart()
+        if (!active) return
+        if (walking) {
+          const anchors = images.current.map((image) => {
+            if (!image) throw new Error('A walking frame was not mounted.')
+            return walkingAnchor(image)
+          })
+          setOffsets(anchors.map((anchor) => anchors[0] - anchor))
+        }
+        restart()
       })
       .catch((error: unknown) => {
         if (active) {
@@ -66,9 +76,8 @@ export function FrameAvatar({
       if (request !== undefined) cancelAnimationFrame(request)
       motion.removeEventListener('change', restart)
     }
-  }, [sequence, phaseStartedAt, phaseDuration, reportFailure])
+  }, [sequence, phaseStartedAt, phaseDuration, reportFailure, walking])
 
-  const walking = animation === 'walk-in' || animation === 'walk-out'
   const mirror = walking && (animation === 'walk-in' ? side === 'left' : side === 'right')
   return (
     <div className={`frame-avatar${mirror ? ' is-mirrored' : ''}`} aria-hidden="true">
@@ -79,6 +88,7 @@ export function FrameAvatar({
             images.current[index] = image
           }}
           className={index === frame ? 'is-current' : undefined}
+          style={walking ? { transform: `translateX(${offsets[index] ?? 0}%)` } : undefined}
           src={source}
           alt=""
           draggable={false}

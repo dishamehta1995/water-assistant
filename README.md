@@ -7,7 +7,8 @@ a water reminder is due, walks in, waves a bottle, and leaves after your respons
 
 The starting implementation already provided a sandboxed transparent Electron
 window, sender-checked typed preload APIs, validated local JSON preferences, a
-testable main-process timer, and a reusable CSS avatar. Those foundations remain.
+testable main-process timer, and a placeholder CSS avatar. The window and scheduling
+foundations remain; the placeholder has been replaced by the bundled PNG avatar.
 Its limitations were an always-visible pet, a combined timing/lifecycle class,
 unlimited snoozes, and in-memory-only reminder deadlines.
 
@@ -53,12 +54,11 @@ $ npm run dev
 ```
 
 React changes use Fast Refresh; main/preload changes rebuild and restart Electron.
-No browser or backend is needed. Drag the pet itself to move it. Pointer capture
-and a narrow, sender-checked drag API move only the assistant's window, keep it
-within a display's work area, and save its position when the drag finishes.
-Click-through stays disabled during a drag, including when the pointer leaves the
-window. Transparent areas pass mouse input through to other applications on
-macOS and Windows.
+No browser or backend is needed. Choose **Screen position** in Settings to place
+the assistant at the bottom left or bottom right of the primary display's work
+area. Dragging is disabled; the avatar and transparent areas pass mouse input
+through to other applications on macOS and Windows. Bubble controls and Settings
+remain interactive.
 
 ### Using your pet
 
@@ -79,20 +79,22 @@ macOS and Windows.
   actions. Only another **snooze attempt** makes the pet angry and displays
   **You already sent me away multiple times. Not again.** The pet stays visible
   with **only** confirmation; no snooze is counted and no new deadline is scheduled.
-- Drag the visible pet to save its position. Settings can reset it to the bottom
-  left or right. Coordinates are clamped to available displays after changes.
+- Settings place the pet at the bottom left or right. It remains anchored to the
+  selected corner when the display's work area changes. Old custom drag coordinates
+  are cleared, retaining the selected side.
 - Settings support interval (1–1440 minutes), snooze duration (1–240 minutes),
   allowed snoozes (0–100; default 3), avatar size
-  (Droplet: 80–180px; My Pet: 160–360px), enabled/disabled, active days/hours, avatar selection, position, and
-  six custom messages. Choose **My Pet** to use the bundled PNG character, or
-  **Droplet** to keep the original CSS character. Existing selections are preserved.
+  (160–360px), enabled/disabled, active days/hours, screen position, and six custom
+  messages. **My Pet** is the default and only avatar. Existing Droplet selections
+  migrate to My Pet without resetting reminders or other preferences. Avatar
+  uploads are planned, not implemented.
 - Messages are plain text (1–160 characters). `{snoozeMinutes}` expands to the
   duration of the last accepted snooze. Defaults use exactly the wording above;
   changing the snooze setting changes the button and actual duration.
 - The hand-drawn oval speech bubble sits close to the visible head, accounting
   for transparent PNG padding. Compact actions stay in one row. The small
-  settings icon is inside its upper-right corner with a 24px clickable target;
-  settings also remain available from the tray. Long custom messages scroll
+  bubble contains only the reminder and its actions; Settings are available from
+  the menu-bar tray. Long custom messages scroll
   inside the oval. The bubble disappears as soon as walking out begins.
 - The UI follows [the portfolio's](https://mehtadisha.vercel.app/) typography and
   palette: Arial/Helvetica text, Georgia headings, cream surfaces, rose accents,
@@ -154,9 +156,9 @@ prompt after two snoozes becomes an actionable prompt, allowing the third snooze
   filesystem, Node.js, or Electron API is exposed.
 - `src/renderer/src/avatar/engine.ts`: presentation mapping for all eight visual
   states and message selection, independent of timing and scheduling.
-- `src/renderer/src/avatar/Avatar.tsx`: configurable avatar component registry
-  and captured-pointer dragging; both CSS and PNG-frame characters implement
-  the same visual contract.
+- `src/renderer/src/avatar/Avatar.tsx`: avatar component registry and a
+  non-interactive wrapper for the bundled PNG character. The visual contract
+  remains separate from reminder scheduling.
 - `src/renderer/src/avatar/FrameAvatar.tsx`: frame playback and active-sequence
   preloading. Playback follows phase timestamps, stops on unmount, and respects
   reduced-motion preferences. Asset failures are shown in the existing error UI.
@@ -172,20 +174,28 @@ navigation/popups, and a content security policy.
 ### Bundled PNG avatar
 
 The forty numbered frames live under `src/renderer/src/assets/avatars/my-pet/`.
-Open tray **Settings → Avatar → My Pet → Save**, then choose **Remind me now**
-from the tray to preview the character.
+My Pet is selected automatically. Choose **Remind me now** from the tray to
+preview the character.
 
 `src/renderer/src/avatar/my-pet.ts` explicitly imports the required numbered PNGs
 and configures playback. Missing files fail the build; extra sprite sheets and
 macOS metadata files are not imported or bundled. Original artwork is not modified.
 
-- My Pet renders at twice the saved size level, so existing selections immediately
-  become larger (the standard 120 level displays at 240px). Droplet is unchanged.
-  Settings show the displayed pixel size; no stored preferences are rewritten.
+- My Pet renders at twice the saved size level (the standard 120 level displays
+  at 240px). Settings show the displayed pixel size; existing size levels are retained.
 - My Pet's feet sit at the bottom edge of the pet window, compensating for the
-  PNG pack's ground padding. Its bubble and settings shortcut stay aligned with it.
-- Idle, walking, and angry sequences loop. Walking uses 60ms frames (about 17 fps)
-  and 2.6-second entrances/exits, allowing several complete walking cycles.
+  PNG pack's ground padding. Its bubble stays aligned with it.
+- Idle, walking, and angry sequences loop. Walking targets 60ms frames, fitted to
+  complete strides within each entrance/exit (five cycles at 65ms per frame in a
+  2.6-second walk). Frame playback and travel use the same phase timeline.
+  Travel accounts for the window width, avatar size, and transparent canvas padding,
+  so the character starts just off-screen rather than walking unseen for half
+  the phase. Interrupted legacy walks fit complete strides to their saved duration.
+  Timed walks hold the final pose until the next main-process state arrives,
+  avoiding a flash back to frame one. Walking poses are aligned by their visible
+  head position after decoding to compensate for sideways drift in generated
+  frames; source PNGs are not modified. The eight walking images are pre-decoded
+  when the renderer starts, avoiding a cold-load pause on the first entrance.
 - Active-sequence images stay mounted and are decoded before playback. Frame
   changes use the browser's animation clock instead of swapping image URLs.
 - Bottle waving, nodding, and celebration play once, fitted to the existing
@@ -196,16 +206,16 @@ macOS metadata files are not imported or bundled. Original artwork is not modifi
 
 ### State transitions
 
-| State         | Next transition                                                                                           |
-| ------------- | --------------------------------------------------------------------------------------------------------- |
-| Hidden        | A due, eligible deadline starts walk-in (Droplet: 1.1s; My Pet: 2.6s)                                     |
-| Entering      | Wave the water bottle (1s)                                                                                |
-| Waving        | Idle prompt, or the angry prompt if a previous over-limit attempt remains blocked                         |
-| Awaiting      | Confirmation → celebrate; allowed snooze → nod; over-limit attempt → angry without leaving                |
-| Angry         | Confirmation → celebrate; no additional snooze                                                            |
-| Acknowledging | Show acknowledgment for 1.4s, then walk out                                                               |
-| Celebrating   | Show celebration for 1.8s, then walk out                                                                  |
-| Leaving       | After walking out (Droplet: 1.1s; My Pet: 2.6s), hide, update snooze count, and persist the next deadline |
+| State         | Next transition                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| Hidden        | A due, eligible deadline starts walk-in (2.6s)                                             |
+| Entering      | Wave the water bottle (1s)                                                                 |
+| Waving        | Idle prompt, or the angry prompt if a previous over-limit attempt remains blocked          |
+| Awaiting      | Confirmation → celebrate; allowed snooze → nod; over-limit attempt → angry without leaving |
+| Angry         | Confirmation → celebrate; no additional snooze                                             |
+| Acknowledging | Show acknowledgment for 1.4s, then walk out                                                |
+| Celebrating   | Show celebration for 1.8s, then walk out                                                   |
+| Leaving       | After walking out (2.6s), hide, update snooze count, and persist the next deadline         |
 
 Avatar states are `hidden`, `walk-in`, `idle`, `wave-bottle`, `nod`, `celebrate`,
 `angry`, and `walk-out`. The main process controls lifecycle timing, not CSS.
@@ -251,7 +261,7 @@ The bundle is written under `dist/mac-arm64` on Apple Silicon.
 
 ### Milestone limitations
 
-- Droplet and the bundled My Pet frame pack are implemented. Arbitrary avatar
+- The bundled My Pet frame pack is implemented. Arbitrary avatar
   uploads, downloadable animation packs, other reminder types, and auto-updates
   remain future work.
 - Native window dimensions are fixed; character size changes inside that window.

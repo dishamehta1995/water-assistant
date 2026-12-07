@@ -3,8 +3,8 @@ import type { Preferences, ReminderPhase, ReminderState } from '../../../shared/
 export type AvatarAnimation =
   'hidden' | 'walk-in' | 'idle' | 'wave-bottle' | 'nod' | 'celebrate' | 'angry' | 'walk-out'
 
-export function getAvatarSize(avatar: Preferences['selectedAvatar'], size: number): number {
-  return avatar === 'my-pet' ? size * 2 : size
+export function getAvatarSize(size: number): number {
+  return size * 2
 }
 
 const animations: Record<ReminderPhase, AvatarAnimation> = {

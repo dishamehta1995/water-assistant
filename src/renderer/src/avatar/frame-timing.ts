@@ -6,9 +6,11 @@ export interface FrameSequence {
 
 export function frameDuration(sequence: FrameSequence, phaseDuration: number): number {
   if (sequence.frames.length === 0) throw new Error('An avatar sequence must contain frames.')
-  return !sequence.loop && phaseDuration > 0
-    ? phaseDuration / sequence.frames.length
-    : sequence.frameDurationMs
+  if (phaseDuration <= 0) return sequence.frameDurationMs
+  const cycles = sequence.loop
+    ? Math.max(1, Math.round(phaseDuration / (sequence.frames.length * sequence.frameDurationMs)))
+    : 1
+  return phaseDuration / (sequence.frames.length * cycles)
 }
 
 export function frameIndexAt(
@@ -19,6 +21,7 @@ export function frameIndexAt(
 ): number {
   const duration = frameDuration(sequence, phaseDuration)
   if (reducedMotion) return 0
+  if (phaseDuration > 0 && elapsed >= phaseDuration) return sequence.frames.length - 1
   const index = Math.floor(Math.max(0, elapsed) / duration)
   return sequence.loop
     ? index % sequence.frames.length

@@ -100,8 +100,8 @@ export class SettingsStore {
       if (
         typeof current === 'object' &&
         current !== null &&
-        'schemaVersion' in current &&
-        current.schemaVersion === 1
+        'preferences' in current &&
+        JSON.stringify(current) !== JSON.stringify(data)
       )
         this.save(data)
       return data

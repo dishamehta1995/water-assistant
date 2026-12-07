@@ -2,16 +2,12 @@ import type { Preferences, ReminderPhase, ReminderState } from '../shared/contra
 import { MAX_SNOOZES } from '../shared/contracts.ts'
 
 export const PHASE_DURATION = {
-  entering: 1100,
+  entering: 2600,
   waving: 1000,
   acknowledging: 1400,
   celebrating: 1800,
-  leaving: 1100
+  leaving: 2600
 } as const
-
-function walkDuration(preferences: Preferences): number {
-  return preferences.selectedAvatar === 'my-pet' ? 2600 : PHASE_DURATION.entering
-}
 
 export function initialReminder(preferences: Preferences, now: number): ReminderState {
   return {
@@ -66,9 +62,7 @@ export function advanceReminder(
     if (next.phase === 'hidden') return next
     if (next.outcome !== null) {
       const exitAt =
-        next.phase === 'leaving'
-          ? next.transitionAt!
-          : next.transitionAt! + walkDuration(preferences)
+        next.phase === 'leaving' ? next.transitionAt! : next.transitionAt! + PHASE_DURATION.leaving
       return finishExit(next, preferences, exitAt)
     }
     return {
@@ -82,7 +76,7 @@ export function advanceReminder(
       if (next.nextReminderAt === null || next.nextReminderAt > now) return next
       // Only a new entrance is anchored to now; overdue animations finish on their original timeline.
       return {
-        ...enterPhase(next, 'entering', now, walkDuration(preferences)),
+        ...enterPhase(next, 'entering', now, PHASE_DURATION.entering),
         reminderId: next.reminderId + 1,
         nextReminderAt: null
       }
@@ -98,7 +92,7 @@ export function advanceReminder(
         break
       case 'acknowledging':
       case 'celebrating':
-        next = enterPhase(next, 'leaving', at, walkDuration(preferences))
+        next = enterPhase(next, 'leaving', at, PHASE_DURATION.leaving)
         break
       case 'leaving':
         next = finishExit(next, preferences, at)

@@ -45,6 +45,7 @@ test('migrates existing preferences without overwriting the legacy file and pers
   const data = store.load(1_800_000_000_000)
   assert.equal(data.preferences.reminderIntervalMinutes, 60)
   assert.equal(data.preferences.characterSize, 150)
+  assert.equal(data.preferences.selectedAvatar, 'my-pet')
   assert.deepEqual(data.preferences.activeDays, DEFAULT_PREFERENCES.activeDays)
   assert.equal(data.reminder.nextReminderAt, 1_800_000_000_000 + 60 * 60_000)
   assert.equal(readFileSync(join(directory, 'preferences.json'), 'utf8'), legacyText)
@@ -146,6 +147,22 @@ test('version-two storage retains a refused snooze and rejects incompatible bloc
       nextReminderAt: null
     }
   }
+  store.save(blocked)
+  const retired = {
+    ...blocked,
+    preferences: {
+      ...blocked.preferences,
+      selectedAvatar: 'droplet',
+      screenPosition: { side: 'left', x: 321, y: 456 }
+    }
+  }
+  const path = join(directory, 'water-pet.json')
+  writeFileSync(path, JSON.stringify(retired))
+  const migrated = store.load(1_800_000_000_100)
+  assert.deepEqual(migrated.reminder, blocked.reminder)
+  assert.equal(migrated.preferences.selectedAvatar, 'my-pet')
+  assert.deepEqual(migrated.preferences.screenPosition, { side: 'left', x: null, y: null })
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), migrated)
   store.save(blocked)
   assert.deepEqual(store.load(1_800_000_000_100), blocked)
   assert.throws(

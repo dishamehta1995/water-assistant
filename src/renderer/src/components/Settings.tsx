@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Preferences } from '../../../shared/contracts'
-import { AVATAR_OPTIONS, MAX_SNOOZES } from '../../../shared/contracts'
+import { MAX_SNOOZES } from '../../../shared/contracts'
 import { getAvatarSize } from '../avatar/engine'
 
 interface Props {
@@ -47,7 +47,6 @@ export function Settings({
   const [days, setDays] = useState(preferences.activeDays)
   const [position, setPosition] = useState(preferences.screenPosition)
   const [messages, setMessages] = useState(preferences.messages)
-  const [avatar, setAvatar] = useState(preferences.selectedAvatar)
 
   return (
     <form
@@ -64,7 +63,6 @@ export function Settings({
           characterSize: size,
           remindersEnabled: enabled,
           activeHours: hours,
-          selectedAvatar: avatar,
           activeDays: days,
           screenPosition: position,
           messages
@@ -123,13 +121,13 @@ export function Settings({
           instead. Set 0 to refuse every snooze.
         </p>
         <label>
-          Character size <span className="muted">{getAvatarSize(avatar, size)}px</span>
+          Character size <span className="muted">{getAvatarSize(size)}px</span>
           <input
             type="range"
             min="80"
             max="180"
             value={size}
-            aria-valuetext={`${getAvatarSize(avatar, size)} pixels`}
+            aria-valuetext={`${getAvatarSize(size)} pixels`}
             onChange={(e) => setSize(Number(e.target.value))}
           />
         </label>
@@ -186,22 +184,6 @@ export function Settings({
           </div>
         </div>
         <label>
-          Avatar
-          <select
-            value={avatar}
-            onChange={(event) => {
-              const option = AVATAR_OPTIONS.find((option) => option.id === event.target.value)
-              if (option) setAvatar(option.id)
-            }}
-          >
-            {AVATAR_OPTIONS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
           Screen position
           <select
             value={position.side}
@@ -214,9 +196,6 @@ export function Settings({
             <option value="left">Bottom left · enter from left</option>
           </select>
         </label>
-        <p className="muted">
-          Dragging the pet saves a custom position. Changing the side resets it.
-        </p>
         <details>
           <summary>Reminder messages</summary>
           <div className="message-fields">

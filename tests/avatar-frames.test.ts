@@ -12,11 +12,9 @@ const loop: FrameSequence = {
   loop: true
 }
 
-test('My Pet is visibly doubled at existing size settings without enlarging Droplet', () => {
-  assert.equal(getAvatarSize('my-pet', 120), 240)
-  assert.equal(getAvatarSize('my-pet', 180), 360)
-  assert.equal(getAvatarSize('droplet', 120), 120)
-  assert.equal(getAvatarSize('droplet', 180), 180)
+test('My Pet preserves displayed sizes at existing size settings', () => {
+  assert.equal(getAvatarSize(120), 240)
+  assert.equal(getAvatarSize(180), 360)
 })
 
 test('looping playback wraps and resumes at wall-clock progress instead of restarting', () => {
@@ -38,18 +36,44 @@ test('one-shot playback fits the main-process phase and holds its final frame', 
   assert.equal(frameIndexAt(once, 200, 0, false), 2)
 })
 
+test('timed walking fits whole strides to the phase and resumes on the same timeline', () => {
+  const walk: FrameSequence = {
+    frames: ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'],
+    frameDurationMs: 60,
+    loop: true
+  }
+  for (const phaseDuration of [2600, 1100]) {
+    const cycles = Math.round(phaseDuration / 480)
+    const step = phaseDuration / (8 * cycles)
+    for (let index = 0; index < 8 * cycles; index++) {
+      assert.equal(frameIndexAt(walk, (index + 0.5) * step, phaseDuration, false), index % 8)
+    }
+    assert.equal(frameIndexAt(walk, phaseDuration - 1, phaseDuration, false), 7)
+    assert.equal(frameIndexAt(walk, phaseDuration, phaseDuration, false), 7)
+    assert.equal(frameIndexAt(walk, phaseDuration + 100, phaseDuration, false), 7)
+    assert.equal(frameIndexAt(walk, phaseDuration / cycles, phaseDuration, false), 0)
+  }
+})
+
 test('reduced motion freezes playback and an empty sequence fails explicitly', () => {
   assert.equal(frameIndexAt(loop, 1050, 0, true), 0)
   assert.equal(frameIndexAt({ ...loop, loop: false }, 1050, 1200, true), 0)
   assert.throws(() => frameIndexAt({ ...loop, frames: [] }, 0, 0, false), /must contain frames/)
 })
 
-test('preferences accept My Pet without changing the existing Droplet selection', () => {
+test('preferences migrate retired Droplet selections and custom positions to My Pet at the chosen side', () => {
   assert.equal(
     validatePreferences({ ...DEFAULT_PREFERENCES, selectedAvatar: 'my-pet' }).selectedAvatar,
     'my-pet'
   )
-  assert.equal(validatePreferences(DEFAULT_PREFERENCES).selectedAvatar, 'droplet')
+  const migrated = validatePreferences({
+    ...DEFAULT_PREFERENCES,
+    selectedAvatar: 'droplet',
+    screenPosition: { side: 'left', x: 123, y: 456 }
+  })
+  assert.equal(migrated.selectedAvatar, 'my-pet')
+  assert.deepEqual(migrated.screenPosition, { side: 'left', x: null, y: null })
+  assert.throws(() => validatePreferences({ ...DEFAULT_PREFERENCES, selectedAvatar: 'unknown' }))
 })
 
 test('the numbered avatar pack contains forty consistent RGBA PNG frames', () => {

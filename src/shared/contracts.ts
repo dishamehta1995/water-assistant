@@ -1,7 +1,4 @@
-export const AVATAR_OPTIONS = [
-  { id: 'droplet', label: 'Droplet' },
-  { id: 'my-pet', label: 'My Pet' }
-] as const
+export const AVATAR_OPTIONS = [{ id: 'my-pet', label: 'My Pet' }] as const
 
 export type AvatarId = (typeof AVATAR_OPTIONS)[number]['id']
 
@@ -77,17 +74,9 @@ export const IPC = {
   snooze: 'pet:snooze',
   remindNow: 'pet:remind-now',
   interactive: 'pet:interactive',
-  startDrag: 'pet:drag-start',
-  moveDrag: 'pet:drag-move',
-  endDrag: 'pet:drag-end',
   settingsVisibility: 'pet:settings-visibility',
   setSettingsOpen: 'pet:set-settings-open'
 } as const
-
-export interface ScreenPoint {
-  x: number
-  y: number
-}
 
 export interface WaterAssistantAPI {
   getSnapshot(): Promise<PetSnapshot>
@@ -96,9 +85,6 @@ export interface WaterAssistantAPI {
   snooze(reminderId: number): Promise<PetSnapshot>
   remindNow(): Promise<PetSnapshot>
   setInteractive(interactive: boolean): void
-  startDrag(point: ScreenPoint): Promise<void>
-  moveDrag(point: ScreenPoint): Promise<void>
-  endDrag(): Promise<void>
   onSnapshot(listener: (snapshot: PetSnapshot) => void): () => void
   setSettingsOpen(open: boolean): Promise<void>
   onSettingsVisibility(listener: (open: boolean) => void): () => void
