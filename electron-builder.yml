@@ -1,5 +1,5 @@
-appId: com.waterpet.app
-productName: Water Pet
+appId: com.waterassistant.app
+productName: Water Assistant
 directories:
   buildResources: build
 files:
@@ -13,7 +13,7 @@ files:
 asarUnpack:
   - resources/**
 win:
-  executableName: water-pet
+  executableName: water-assistant
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}

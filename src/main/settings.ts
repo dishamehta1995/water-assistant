@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { StoredPet } from '../shared/contracts'
 import {
@@ -7,6 +7,26 @@ import {
   validatePreferences
 } from '../shared/preferences.ts'
 import { initialReminder, validateReminderState } from './reminder-state.ts'
+
+export function resolveUserDataDirectory(
+  appData: string,
+  current: string,
+  explicitProfile: boolean
+): string {
+  if (explicitProfile) return current
+  for (const directory of [current, join(appData, 'water-pet'), join(appData, 'Water Pet')]) {
+    for (const filename of ['water-pet.json', 'preferences.json']) {
+      try {
+        statSync(join(directory, filename))
+        return directory
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue
+        throw error
+      }
+    }
+  }
+  return current
+}
 
 function readOptionalJson(path: string): unknown {
   let contents: string
@@ -19,20 +39,48 @@ function readOptionalJson(path: string): unknown {
   return JSON.parse(contents)
 }
 
-function validateData(value: unknown): StoredPet {
+function validateData(value: unknown, migrateLegacy = false): StoredPet {
   if (
     typeof value !== 'object' ||
     value === null ||
     !('schemaVersion' in value) ||
-    value.schemaVersion !== 1 ||
+    (value.schemaVersion !== 2 && !(migrateLegacy && value.schemaVersion === 1)) ||
     !('preferences' in value) ||
     !('reminder' in value)
   )
-    throw new Error('Unsupported or invalid Water Pet data file.')
+    throw new Error('Unsupported or invalid Water Assistant data file.')
+  const legacy = value.schemaVersion === 1
+  const preferences = legacy
+    ? migratePreferences(value.preferences)
+    : validatePreferences(value.preferences)
+  const reminder = validateReminderState(
+    legacy && typeof value.reminder === 'object' && value.reminder !== null
+      ? {
+          ...value.reminder,
+          snoozeBlocked: 'phase' in value.reminder && value.reminder.phase === 'angry'
+        }
+      : value.reminder
+  )
+  if (legacy) {
+    if (
+      reminder.snoozeCount > 2 ||
+      (reminder.phase === 'angry' && reminder.snoozeCount !== 2) ||
+      (reminder.phase === 'awaiting' && reminder.snoozeCount === 2) ||
+      (reminder.outcome === 'snoozed' && reminder.snoozeCount >= 2)
+    )
+      throw new Error('Invalid legacy reminder state.')
+    if (reminder.phase === 'angry') {
+      reminder.phase = 'awaiting'
+      reminder.snoozeBlocked = false
+    }
+  }
+  if (reminder.snoozeBlocked && reminder.snoozeCount < preferences.maxSnoozes) {
+    throw new Error('The persisted snooze block does not match the configured limit.')
+  }
   return {
-    schemaVersion: 1,
-    preferences: validatePreferences(value.preferences),
-    reminder: validateReminderState(value.reminder)
+    schemaVersion: 2,
+    preferences,
+    reminder
   }
 }
 
@@ -47,12 +95,22 @@ export class SettingsStore {
 
   load(now: number): StoredPet {
     const current = readOptionalJson(this.path)
-    if (current !== undefined) return validateData(current)
+    if (current !== undefined) {
+      const data = validateData(current, true)
+      if (
+        typeof current === 'object' &&
+        current !== null &&
+        'schemaVersion' in current &&
+        current.schemaVersion === 1
+      )
+        this.save(data)
+      return data
+    }
     const legacy = readOptionalJson(join(this.directory, 'preferences.json'))
     const preferences =
       legacy === undefined ? validatePreferences(DEFAULT_PREFERENCES) : migratePreferences(legacy)
     const data: StoredPet = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       preferences,
       reminder: initialReminder(preferences, now)
     }

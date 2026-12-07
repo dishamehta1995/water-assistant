@@ -1,9 +1,10 @@
 import type { Preferences } from './contracts'
-import { AVATAR_OPTIONS } from './contracts.ts'
+import { AVATAR_OPTIONS, MAX_SNOOZES } from './contracts.ts'
 
 export const DEFAULT_PREFERENCES: Preferences = {
   reminderIntervalMinutes: 45,
   snoozeMinutes: 10,
+  maxSnoozes: 3,
   characterSize: 120,
   remindersEnabled: true,
   activeHours: { enabled: false, start: '09:00', end: '18:00' },
@@ -14,6 +15,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     first: 'Hey, time to hydrate!',
     second: "It's been {snoozeMinutes} minutes. Hydrate now!",
     third: "You've snoozed me twice already!",
+    limitExceeded: 'You already sent me away multiple times. Not again.',
     snoozed: "Okay, I'll be back!",
     confirmed: 'Yay! Good job!'
   }
@@ -37,7 +39,7 @@ export function validatePreferences(value: unknown): Preferences {
     !isRecord(value.screenPosition) ||
     !isRecord(value.messages)
   ) {
-    throw new Error('Invalid Water Pet preferences.')
+    throw new Error('Invalid Water Assistant preferences.')
   }
   const hours = value.activeHours
   const position = value.screenPosition
@@ -80,6 +82,7 @@ export function validatePreferences(value: unknown): Preferences {
   return {
     reminderIntervalMinutes: integer(value.reminderIntervalMinutes, 1, 1440, 'Reminder interval'),
     snoozeMinutes: integer(value.snoozeMinutes, 1, 240, 'Snooze duration'),
+    maxSnoozes: integer(value.maxSnoozes, 0, MAX_SNOOZES, 'Allowed snoozes'),
     characterSize: integer(value.characterSize, 80, 180, 'Character size'),
     remindersEnabled: value.remindersEnabled,
     activeHours: { enabled: hours.enabled, start: hours.start, end: hours.end },
@@ -94,6 +97,7 @@ export function validatePreferences(value: unknown): Preferences {
       first: message('first'),
       second: message('second'),
       third: message('third'),
+      limitExceeded: message('limitExceeded'),
       snoozed: message('snoozed'),
       confirmed: message('confirmed')
     }
@@ -104,11 +108,23 @@ export function migratePreferences(value: unknown): Preferences {
   if (!isRecord(value)) throw new Error('Invalid legacy preferences.')
   return validatePreferences({
     ...value,
+    maxSnoozes: value.maxSnoozes === undefined ? DEFAULT_PREFERENCES.maxSnoozes : value.maxSnoozes,
     activeDays: value.activeDays === undefined ? DEFAULT_PREFERENCES.activeDays : value.activeDays,
     screenPosition:
       value.screenPosition === undefined
         ? DEFAULT_PREFERENCES.screenPosition
         : value.screenPosition,
-    messages: value.messages === undefined ? DEFAULT_PREFERENCES.messages : value.messages
+    messages:
+      value.messages === undefined
+        ? DEFAULT_PREFERENCES.messages
+        : isRecord(value.messages)
+          ? {
+              ...value.messages,
+              limitExceeded:
+                value.messages.limitExceeded === undefined
+                  ? DEFAULT_PREFERENCES.messages.limitExceeded
+                  : value.messages.limitExceeded
+            }
+          : value.messages
   })
 }

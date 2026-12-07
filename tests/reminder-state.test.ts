@@ -51,28 +51,40 @@ test('My Pet has time for repeated walking cycles without changing snooze countd
   assert.equal(paused.nextReminderAt, done.nextReminderAt)
 })
 
-test('complete cycle: two snoozes, mandatory third confirmation, celebration, departure, fresh interval', () => {
+test('three snoozes are accepted; a fourth attempt blocks without leaving or consuming a snooze', () => {
   let state = arrive(initialReminder(preferences, start))
   assert.equal(state.phase, 'awaiting')
-  for (let count = 1; count <= 2; count++) {
+  for (let count = 1; count <= 3; count++) {
     const at = state.phaseStartedAt + 100
     state = actOnReminder(state, preferences, 'snooze', state.reminderId, at)
     assert.equal(state.phase, 'acknowledging')
     assert.equal(state.outcome, 'snoozed')
     assert.equal(state.snoozeCount, count - 1)
+    assert.equal(
+      getPresentation(state, preferences).message,
+      count === 3 ? "You've snoozed me twice already!" : "Okay, I'll be back!"
+    )
     state = advanceReminder(state, preferences, state.transitionAt!, true)
     assert.equal(state.phase, 'leaving')
+    assert.equal(getPresentation(state, preferences).message, null)
     const exitAt = state.transitionAt!
     state = advanceReminder(state, preferences, exitAt, true)
     assert.equal(state.phase, 'hidden')
     assert.equal(state.snoozeCount, count)
     assert.equal(state.nextReminderAt, exitAt + 10 * 60_000)
     state = arrive(state)
-    assert.equal(state.phase, count === 2 ? 'angry' : 'awaiting')
+    assert.equal(state.phase, 'awaiting')
+    assert.equal(getPresentation(state, preferences).canSnooze, true)
   }
+  state = actOnReminder(state, preferences, 'snooze', state.reminderId, state.phaseStartedAt)
+  assert.equal(state.phase, 'angry')
+  assert.equal(state.snoozeCount, 3)
+  assert.equal(state.snoozeBlocked, true)
+  assert.equal(state.transitionAt, null)
+  assert.equal(state.nextReminderAt, null)
   assert.throws(
     () => actOnReminder(state, preferences, 'snooze', state.reminderId, state.phaseStartedAt),
-    /snoozed twice/
+    /snooze limit/
   )
   const confirmation = actOnReminder(
     state,
@@ -83,10 +95,17 @@ test('complete cycle: two snoozes, mandatory third confirmation, celebration, de
   )
   assert.equal(confirmation.phase, 'celebrating')
   const leaving = advanceReminder(confirmation, preferences, confirmation.transitionAt!, true)
+  assert.deepEqual(getPresentation(leaving, preferences), {
+    animation: 'walk-out',
+    message: null,
+    canConfirm: false,
+    canSnooze: false
+  })
   assert.equal(leaving.phase, 'leaving')
   state = advanceReminder(leaving, preferences, leaving.transitionAt!, true)
   assert.equal(state.phase, 'hidden')
   assert.equal(state.snoozeCount, 0)
+  assert.equal(state.snoozeBlocked, false)
   assert.equal(state.nextReminderAt, state.phaseStartedAt + 45 * 60_000)
   assert.equal(arrive(state).phase, 'awaiting')
 })
@@ -175,10 +194,18 @@ test('sleep during exit reconciles original deadlines but starts at most one new
 })
 
 test('inactive schedules hide an unhandled reminder without erasing its escalation', () => {
-  const angry = arrive({ ...initialReminder(preferences, start), snoozeCount: 2 })
+  const waiting = arrive({ ...initialReminder(preferences, start), snoozeCount: 3 })
+  const angry = actOnReminder(
+    waiting,
+    preferences,
+    'snooze',
+    waiting.reminderId,
+    waiting.phaseStartedAt
+  )
   const paused = advanceReminder(angry, preferences, angry.phaseStartedAt + 1000, false)
   assert.equal(paused.phase, 'hidden')
-  assert.equal(paused.snoozeCount, 2)
+  assert.equal(paused.snoozeCount, 3)
+  assert.equal(paused.snoozeBlocked, true)
   assert.equal(arrive(paused).phase, 'angry')
 })
 
@@ -187,7 +214,9 @@ test('persisted state validation accepts valid transitions and rejects impossibl
   assert.deepEqual(validateReminderState(JSON.parse(JSON.stringify(waiting))), waiting)
   for (const state of [
     { ...waiting, phase: 'angry' },
-    { ...waiting, snoozeCount: 3 },
+    { ...waiting, snoozeCount: 101 },
+    { ...waiting, snoozeBlocked: true },
+    { ...waiting, snoozeBlocked: undefined },
     { ...waiting, transitionAt: start },
     { ...waiting, phase: 'leaving', transitionAt: waiting.phaseStartedAt + 1000 },
     { ...waiting, nextReminderAt: start },
@@ -196,24 +225,44 @@ test('persisted state validation accepts valid transitions and rejects impossibl
     assert.throws(() => validateReminderState(state))
 })
 
-test('presentation uses exact default messages and removes snooze for the angry third reminder', () => {
+test('presentation warns on the third accepted snooze only and uses the final copy after refusal', () => {
   const first = arrive(initialReminder(preferences, start))
   assert.equal(getPresentation(first, preferences).message, 'Hey, time to hydrate!')
   const second = { ...first, snoozeCount: 1 }
   assert.equal(getPresentation(second, preferences).message, "It's been 10 minutes. Hydrate now!")
-  const third: ReminderState = { ...first, phase: 'angry', snoozeCount: 2 }
-  assert.deepEqual(getPresentation(third, preferences), {
+  const third = { ...first, snoozeCount: 2 }
+  assert.equal(getPresentation(third, preferences).message, "It's been 10 minutes. Hydrate now!")
+  const thirdSnooze = actOnReminder(
+    third,
+    preferences,
+    'snooze',
+    third.reminderId,
+    third.phaseStartedAt
+  )
+  assert.equal(
+    getPresentation(thirdSnooze, preferences).message,
+    "You've snoozed me twice already!"
+  )
+  const exceeded: ReminderState = { ...first, snoozeCount: 3 }
+  const angry = actOnReminder(
+    exceeded,
+    preferences,
+    'snooze',
+    exceeded.reminderId,
+    exceeded.phaseStartedAt
+  )
+  assert.deepEqual(getPresentation(angry, preferences), {
     animation: 'angry',
-    message: "You've snoozed me twice already!",
+    message: 'You already sent me away multiple times. Not again.',
     canConfirm: true,
     canSnooze: false
   })
   const confirmed = actOnReminder(
-    third,
+    angry,
     preferences,
     'confirm',
-    third.reminderId,
-    third.phaseStartedAt
+    angry.reminderId,
+    angry.phaseStartedAt
   )
   assert.equal(getPresentation(confirmed, preferences).message, 'Yay! Good job!')
   const snoozed = actOnReminder(
@@ -225,6 +274,6 @@ test('presentation uses exact default messages and removes snooze for the angry 
   )
   assert.equal(getPresentation(snoozed, preferences).message, "Okay, I'll be back!")
   const leaving = advanceReminder(snoozed, preferences, snoozed.transitionAt!, true)
-  assert.equal(getPresentation(leaving, preferences).message, "Okay, I'll be back!")
+  assert.equal(getPresentation(leaving, preferences).message, null)
   assert.equal(getPresentation(leaving, preferences).animation, 'walk-out')
 })

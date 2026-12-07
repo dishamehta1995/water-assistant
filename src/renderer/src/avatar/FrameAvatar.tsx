@@ -56,7 +56,7 @@ export function FrameAvatar({
       })
       .catch((error: unknown) => {
         if (active) {
-          console.error('[Water Pet] Frame decoding failed', error)
+          console.error('[Water Assistant] Frame decoding failed', error)
           reportFailure()
         }
       })

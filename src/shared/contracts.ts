@@ -5,9 +5,12 @@ export const AVATAR_OPTIONS = [
 
 export type AvatarId = (typeof AVATAR_OPTIONS)[number]['id']
 
+export const MAX_SNOOZES = 100
+
 export interface Preferences {
   reminderIntervalMinutes: number
   snoozeMinutes: number
+  maxSnoozes: number
   characterSize: number
   remindersEnabled: boolean
   activeHours: {
@@ -26,6 +29,7 @@ export interface Preferences {
     first: string
     second: string
     third: string
+    limitExceeded: string
     snoozed: string
     confirmed: string
   }
@@ -45,6 +49,7 @@ export interface ReminderState {
   phase: ReminderPhase
   reminderId: number
   snoozeCount: number
+  snoozeBlocked: boolean
   snoozeDurationMinutes: number
   phaseStartedAt: number
   transitionAt: number | null
@@ -53,7 +58,7 @@ export interface ReminderState {
 }
 
 export interface StoredPet {
-  schemaVersion: 1
+  schemaVersion: 2
   preferences: Preferences
   reminder: ReminderState
 }
@@ -72,17 +77,28 @@ export const IPC = {
   snooze: 'pet:snooze',
   remindNow: 'pet:remind-now',
   interactive: 'pet:interactive',
+  startDrag: 'pet:drag-start',
+  moveDrag: 'pet:drag-move',
+  endDrag: 'pet:drag-end',
   settingsVisibility: 'pet:settings-visibility',
   setSettingsOpen: 'pet:set-settings-open'
 } as const
 
-export interface WaterPetAPI {
+export interface ScreenPoint {
+  x: number
+  y: number
+}
+
+export interface WaterAssistantAPI {
   getSnapshot(): Promise<PetSnapshot>
   savePreferences(preferences: Preferences): Promise<PetSnapshot>
   drink(reminderId: number): Promise<PetSnapshot>
   snooze(reminderId: number): Promise<PetSnapshot>
   remindNow(): Promise<PetSnapshot>
   setInteractive(interactive: boolean): void
+  startDrag(point: ScreenPoint): Promise<void>
+  moveDrag(point: ScreenPoint): Promise<void>
+  endDrag(): Promise<void>
   onSnapshot(listener: (snapshot: PetSnapshot) => void): () => void
   setSettingsOpen(open: boolean): Promise<void>
   onSettingsVisibility(listener: (open: boolean) => void): () => void

@@ -1,4 +1,5 @@
 import type { Preferences, ReminderPhase, ReminderState } from '../shared/contracts'
+import { MAX_SNOOZES } from '../shared/contracts.ts'
 
 export const PHASE_DURATION = {
   entering: 1100,
@@ -17,6 +18,7 @@ export function initialReminder(preferences: Preferences, now: number): Reminder
     phase: 'hidden',
     reminderId: 0,
     snoozeCount: 0,
+    snoozeBlocked: false,
     snoozeDurationMinutes: preferences.snoozeMinutes,
     phaseStartedAt: now,
     transitionAt: null,
@@ -38,6 +40,7 @@ function finishExit(state: ReminderState, preferences: Preferences, at: number):
   return {
     ...enterPhase(state, 'hidden', at),
     snoozeCount: state.outcome === 'confirmed' ? 0 : state.snoozeCount + 1,
+    snoozeBlocked: false,
     nextReminderAt:
       at +
       (state.outcome === 'snoozed'
@@ -54,22 +57,26 @@ export function advanceReminder(
   now: number,
   eligible: boolean
 ): ReminderState {
+  let next = state
+  if (next.snoozeBlocked && next.snoozeCount < preferences.maxSnoozes) {
+    next = { ...next, snoozeBlocked: false }
+    if (next.phase === 'angry') next = enterPhase(next, 'awaiting', now)
+  }
   if (!eligible) {
-    if (state.phase === 'hidden') return state
-    if (state.outcome !== null) {
+    if (next.phase === 'hidden') return next
+    if (next.outcome !== null) {
       const exitAt =
-        state.phase === 'leaving'
-          ? state.transitionAt!
-          : state.transitionAt! + walkDuration(preferences)
-      return finishExit(state, preferences, exitAt)
+        next.phase === 'leaving'
+          ? next.transitionAt!
+          : next.transitionAt! + walkDuration(preferences)
+      return finishExit(next, preferences, exitAt)
     }
     return {
-      ...enterPhase(state, 'hidden', now),
+      ...enterPhase(next, 'hidden', now),
       nextReminderAt: now
     }
   }
 
-  let next = state
   for (;;) {
     if (next.phase === 'hidden') {
       if (next.nextReminderAt === null || next.nextReminderAt > now) return next
@@ -87,7 +94,7 @@ export function advanceReminder(
         next = enterPhase(next, 'waving', at, PHASE_DURATION.waving)
         break
       case 'waving':
-        next = enterPhase(next, next.snoozeCount === 2 ? 'angry' : 'awaiting', at)
+        next = enterPhase(next, next.snoozeBlocked ? 'angry' : 'awaiting', at)
         break
       case 'acknowledging':
       case 'celebrating':
@@ -117,8 +124,14 @@ export function actOnReminder(
     throw new Error('This reminder is no longer awaiting an action.')
   }
   if (action === 'snooze') {
-    if (state.snoozeCount >= 2 || state.phase === 'angry') {
-      throw new Error('You have already snoozed twice. Please confirm drinking water.')
+    if (state.phase === 'angry' || state.snoozeBlocked) {
+      throw new Error('The snooze limit has been reached. Please confirm drinking water.')
+    }
+    if (state.snoozeCount >= preferences.maxSnoozes) {
+      return {
+        ...enterPhase(state, 'angry', now),
+        snoozeBlocked: true
+      }
     }
     return {
       ...enterPhase(state, 'acknowledging', now, PHASE_DURATION.acknowledging),
@@ -155,7 +168,9 @@ export function validateReminderState(value: unknown): ReminderState {
     typeof value.snoozeCount !== 'number' ||
     !Number.isInteger(value.snoozeCount) ||
     value.snoozeCount < 0 ||
-    value.snoozeCount > 2 ||
+    value.snoozeCount > MAX_SNOOZES ||
+    !('snoozeBlocked' in value) ||
+    typeof value.snoozeBlocked !== 'boolean' ||
     !('snoozeDurationMinutes' in value) ||
     typeof value.snoozeDurationMinutes !== 'number' ||
     !Number.isInteger(value.snoozeDurationMinutes) ||
@@ -182,12 +197,14 @@ export function validateReminderState(value: unknown): ReminderState {
     timed !== (value.transitionAt !== null) ||
     (value.transitionAt !== null && value.transitionAt <= value.phaseStartedAt) ||
     (phase === 'hidden') !== (value.nextReminderAt !== null) ||
-    (phase === 'angry' && value.snoozeCount !== 2) ||
-    (phase === 'awaiting' && value.snoozeCount === 2) ||
-    (phase === 'acknowledging' && (value.outcome !== 'snoozed' || value.snoozeCount >= 2)) ||
+    (phase === 'angry' && !value.snoozeBlocked) ||
+    (phase === 'awaiting' && value.snoozeBlocked) ||
+    (value.snoozeBlocked && value.outcome === 'snoozed') ||
+    (phase === 'acknowledging' &&
+      (value.outcome !== 'snoozed' || value.snoozeCount >= MAX_SNOOZES)) ||
     (phase === 'celebrating' && value.outcome !== 'confirmed') ||
     (phase === 'leaving' && value.outcome === null) ||
-    (phase === 'leaving' && value.outcome === 'snoozed' && value.snoozeCount >= 2) ||
+    (phase === 'leaving' && value.outcome === 'snoozed' && value.snoozeCount >= MAX_SNOOZES) ||
     (!['acknowledging', 'celebrating', 'leaving'].includes(phase) && value.outcome !== null)
   )
     throw new Error('Inconsistent reminder state.')
@@ -196,6 +213,7 @@ export function validateReminderState(value: unknown): ReminderState {
     phase,
     reminderId: value.reminderId,
     snoozeCount: value.snoozeCount,
+    snoozeBlocked: value.snoozeBlocked,
     snoozeDurationMinutes: value.snoozeDurationMinutes,
     phaseStartedAt: value.phaseStartedAt,
     transitionAt: value.transitionAt,

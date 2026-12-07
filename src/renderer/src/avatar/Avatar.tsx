@@ -1,4 +1,5 @@
-import type { ComponentType, CSSProperties } from 'react'
+import { useEffect, useRef } from 'react'
+import type { ComponentType, CSSProperties, PointerEvent } from 'react'
 import type { Preferences } from '../../../shared/contracts'
 import type { AvatarAnimation } from './engine'
 import { getAvatarSize } from './engine'
@@ -72,6 +73,57 @@ export function Avatar({
   side: Preferences['screenPosition']['side']
   onError: (error: Error) => void
 }): React.JSX.Element {
+  const dragPointer = useRef<number | null>(null)
+  useEffect(
+    () => () => {
+      if (dragPointer.current !== null) {
+        dragPointer.current = null
+        void window.waterAssistant.endDrag().catch(onError)
+      }
+    },
+    [onError]
+  )
+
+  function dragFailed(failure: unknown): void {
+    dragPointer.current = null
+    void window.waterAssistant.endDrag().catch(onError)
+    onError(
+      failure instanceof Error
+        ? failure
+        : new Error('Could not move Water Assistant.', { cause: failure })
+    )
+  }
+
+  function startDrag(event: PointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0 || !event.isPrimary) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragPointer.current = event.pointerId
+    void window.waterAssistant.startDrag({ x: event.screenX, y: event.screenY }).catch(dragFailed)
+  }
+
+  function moveDrag(event: PointerEvent<HTMLDivElement>): void {
+    if (dragPointer.current !== event.pointerId) return
+    void window.waterAssistant.moveDrag({ x: event.screenX, y: event.screenY }).catch(dragFailed)
+  }
+
+  function endDrag(event: PointerEvent<HTMLDivElement>): void {
+    if (dragPointer.current !== event.pointerId) return
+    dragPointer.current = null
+    const bounds = event.currentTarget.getBoundingClientRect()
+    window.waterAssistant.setInteractive(
+      event.type === 'pointerup' &&
+        event.clientX >= bounds.left &&
+        event.clientX <= bounds.right &&
+        event.clientY >= bounds.top &&
+        event.clientY <= bounds.bottom
+    )
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    void window.waterAssistant.endDrag().catch(onError)
+  }
+
   const Character = avatars[avatar]
   if (animation === 'hidden') return <></>
   return (
@@ -79,8 +131,13 @@ export function Avatar({
       className="avatar-drag"
       data-interactive
       role="img"
-      aria-label={`Water Pet, ${animation}. Drag to move.`}
+      aria-label={`Water Assistant, ${animation}. Drag to move.`}
       title="Drag me anywhere"
+      onPointerDown={startDrag}
+      onPointerMove={moveDrag}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
       style={{ '--pet-size': `${getAvatarSize(avatar, size)}px` } as CSSProperties}
     >
       <Character

@@ -1,14 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '../shared/contracts'
-import type { PetSnapshot, WaterPetAPI } from '../shared/contracts'
+import type { PetSnapshot, WaterAssistantAPI } from '../shared/contracts'
 
-const waterPet: WaterPetAPI = {
+const waterAssistant: WaterAssistantAPI = {
   getSnapshot: () => ipcRenderer.invoke(IPC.snapshot),
   savePreferences: (preferences) => ipcRenderer.invoke(IPC.savePreferences, preferences),
   drink: (reminderId) => ipcRenderer.invoke(IPC.drink, reminderId),
   snooze: (reminderId) => ipcRenderer.invoke(IPC.snooze, reminderId),
   remindNow: () => ipcRenderer.invoke(IPC.remindNow),
   setInteractive: (interactive) => ipcRenderer.send(IPC.interactive, interactive),
+  startDrag: (point) => ipcRenderer.invoke(IPC.startDrag, point),
+  moveDrag: (point) => ipcRenderer.invoke(IPC.moveDrag, point),
+  endDrag: () => ipcRenderer.invoke(IPC.endDrag),
   onSnapshot: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: PetSnapshot): void => {
       listener(snapshot)
@@ -24,4 +27,4 @@ const waterPet: WaterPetAPI = {
   }
 }
 
-contextBridge.exposeInMainWorld('waterPet', waterPet)
+contextBridge.exposeInMainWorld('waterAssistant', waterAssistant)

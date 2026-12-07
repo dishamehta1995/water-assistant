@@ -51,7 +51,7 @@ function setup(overrides: Partial<Preferences> = {}): {
   const changes: PetSnapshot[] = []
   const errors: unknown[] = []
   let durable: StoredPet = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     preferences,
     reminder: initialReminder(preferences, clock.now())
   }
@@ -100,12 +100,12 @@ test('default scheduler stays hidden for 45 minutes and creates only one outstan
   engine.dispose()
 })
 
-test('scheduler enforces two complete ten-minute snoozes and refuses a third via its API', () => {
+test('scheduler accepts three complete snoozes and persists refusal of a fourth attempt', () => {
   const { clock, engine } = setup()
   engine.remindNow()
   clock.advance(entranceTime)
   const firstId = engine.getSnapshot().reminder.reminderId
-  for (let count = 1; count <= 2; count++) {
+  for (let count = 1; count <= 3; count++) {
     const id = engine.getSnapshot().reminder.reminderId
     engine.snooze(id)
     assert.throws(() => engine.snooze(id), /no longer/)
@@ -117,16 +117,101 @@ test('scheduler enforces two complete ten-minute snoozes and refuses a third via
     assert.equal(engine.getSnapshot().reminder.phase, 'hidden')
     clock.advance(1 + entranceTime)
   }
-  const third = engine.getSnapshot().reminder
-  assert.equal(third.phase, 'angry')
-  assert.throws(() => engine.snooze(third.reminderId), /snoozed twice/)
+  const fourth = engine.getSnapshot().reminder
+  assert.equal(fourth.phase, 'awaiting')
+  engine.snooze(fourth.reminderId)
+  assert.equal(engine.getSnapshot().reminder.phase, 'angry')
+  assert.equal(engine.getSnapshot().reminder.snoozeCount, 3)
+  assert.equal(engine.getSnapshot().reminder.snoozeBlocked, true)
+  assert.equal(engine.getSnapshot().reminder.nextReminderAt, null)
+  assert.throws(() => engine.snooze(fourth.reminderId), /snooze limit/)
   assert.throws(() => engine.drink(firstId), /no longer/)
-  engine.drink(third.reminderId)
-  assert.throws(() => engine.drink(third.reminderId), /no longer/)
+  engine.drink(fourth.reminderId)
+  assert.throws(() => engine.drink(fourth.reminderId), /no longer/)
   clock.advance(confirmationExitTime)
   assert.equal(engine.getSnapshot().reminder.phase, 'hidden')
   assert.equal(engine.getSnapshot().reminder.snoozeCount, 0)
+  assert.equal(engine.getSnapshot().reminder.snoozeBlocked, false)
   assert.equal(engine.getSnapshot().reminder.nextReminderAt, clock.now() + 45 * 60_000)
+  engine.dispose()
+})
+
+test('configured limits including zero are enforced only on an extra attempt', () => {
+  for (const limit of [0, 1, 5]) {
+    const { clock, engine } = setup({ maxSnoozes: limit })
+    engine.remindNow()
+    clock.advance(entranceTime)
+    for (let count = 0; count < limit; count++) {
+      assert.equal(engine.getSnapshot().reminder.phase, 'awaiting')
+      engine.snooze(engine.getSnapshot().reminder.reminderId)
+      clock.advance(snoozeExitTime + 10 * 60_000 + entranceTime)
+    }
+    assert.equal(engine.getSnapshot().reminder.phase, 'awaiting')
+    engine.snooze(engine.getSnapshot().reminder.reminderId)
+    const blocked = engine.getSnapshot().reminder
+    assert.equal(blocked.phase, 'angry')
+    assert.equal(blocked.snoozeCount, limit)
+    clock.sleep(24 * 60 * 60_000)
+    engine.resume()
+    assert.deepEqual(engine.getSnapshot().reminder, blocked)
+    engine.dispose()
+  }
+})
+
+test('a refused attempt survives restart and disabling; raising the limit unlocks without resetting count', () => {
+  const context = setup({ maxSnoozes: 0 })
+  const { engine, clock, services } = context
+  engine.remindNow()
+  clock.advance(entranceTime)
+  engine.snooze(engine.getSnapshot().reminder.reminderId)
+  const blocked = engine.getSnapshot().reminder
+  engine.dispose()
+  const restarted = new ReminderEngine(context.saved(), services, clock)
+  restarted.start()
+  assert.deepEqual(restarted.getSnapshot().reminder, blocked)
+  restarted.updatePreferences({ ...restarted.getSnapshot().preferences, remindersEnabled: false })
+  assert.equal(restarted.getSnapshot().reminder.phase, 'hidden')
+  assert.equal(restarted.getSnapshot().reminder.snoozeBlocked, true)
+  restarted.updatePreferences({ ...restarted.getSnapshot().preferences, remindersEnabled: true })
+  clock.advance(entranceTime)
+  assert.equal(restarted.getSnapshot().reminder.phase, 'angry')
+  const id = restarted.getSnapshot().reminder.reminderId
+  restarted.updatePreferences({ ...restarted.getSnapshot().preferences, maxSnoozes: 1 })
+  assert.equal(restarted.getSnapshot().reminder.phase, 'awaiting')
+  assert.equal(restarted.getSnapshot().reminder.snoozeCount, 0)
+  assert.equal(restarted.getSnapshot().reminder.snoozeBlocked, false)
+  restarted.snooze(id)
+  clock.advance(snoozeExitTime + 10 * 60_000 + entranceTime)
+  assert.equal(restarted.getSnapshot().reminder.snoozeCount, 1)
+  restarted.snooze(restarted.getSnapshot().reminder.reminderId)
+  assert.equal(restarted.getSnapshot().reminder.phase, 'angry')
+  restarted.updatePreferences({ ...restarted.getSnapshot().preferences, maxSnoozes: 2 })
+  assert.equal(restarted.getSnapshot().reminder.phase, 'awaiting')
+  assert.equal(restarted.getSnapshot().reminder.snoozeCount, 1)
+  restarted.dispose()
+})
+
+test('lowering a limit preserves an accepted snooze and a failed refusal write consumes nothing', () => {
+  const context = setup({ maxSnoozes: 3 })
+  const { engine, clock } = context
+  engine.remindNow()
+  clock.advance(entranceTime)
+  engine.snooze(engine.getSnapshot().reminder.reminderId)
+  engine.updatePreferences({ ...engine.getSnapshot().preferences, maxSnoozes: 0 })
+  clock.advance(snoozeExitTime)
+  assert.equal(engine.getSnapshot().reminder.snoozeCount, 1)
+  assert.equal(engine.getSnapshot().reminder.nextReminderAt, clock.now() + 10 * 60_000)
+  clock.advance(10 * 60_000 + entranceTime)
+  const before = engine.getSnapshot()
+  const saved = context.saved()
+  context.failWrites(true)
+  assert.throws(() => engine.snooze(before.reminder.reminderId), /Disk unavailable/)
+  assert.deepEqual(engine.getSnapshot(), before)
+  assert.deepEqual(context.saved(), saved)
+  context.failWrites(false)
+  engine.snooze(before.reminder.reminderId)
+  assert.equal(engine.getSnapshot().reminder.phase, 'angry')
+  assert.equal(engine.getSnapshot().reminder.snoozeCount, 1)
   engine.dispose()
 })
 
@@ -282,6 +367,11 @@ test('preference validation rejects invalid IPC data and returns independent nes
     null,
     { ...DEFAULT_PREFERENCES, reminderIntervalMinutes: 0 },
     { ...DEFAULT_PREFERENCES, snoozeMinutes: Number.NaN },
+    { ...DEFAULT_PREFERENCES, maxSnoozes: -1 },
+    { ...DEFAULT_PREFERENCES, maxSnoozes: 101 },
+    { ...DEFAULT_PREFERENCES, maxSnoozes: 1.5 },
+    { ...DEFAULT_PREFERENCES, maxSnoozes: '3' },
+    { ...DEFAULT_PREFERENCES, maxSnoozes: undefined },
     { ...DEFAULT_PREFERENCES, characterSize: 181 },
     { ...DEFAULT_PREFERENCES, remindersEnabled: 'true' },
     { ...DEFAULT_PREFERENCES, selectedAvatar: '../file.png' },

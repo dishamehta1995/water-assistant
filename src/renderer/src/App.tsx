@@ -32,7 +32,7 @@ function ReminderPet({
     '--phase-duration': `${duration}ms`,
     '--phase-delay': `${-elapsed}ms`,
     '--pet-size': `${size}px`,
-    '--toolbar-offset': `${size * (isMyPet ? 0.2 : 0.4)}px`,
+    '--avatar-head-inset': isMyPet ? `${(44 * size) / 512}px` : '-8px',
     // Keep the PNG pack's 22px ground padding below the window edge.
     '--avatar-bottom': isMyPet ? `${(-22 * size) / 512}px` : '34px',
     '--avatar-footroom': isMyPet ? '0px' : '12px'
@@ -41,6 +41,34 @@ function ReminderPet({
     <div className={`pet-stage stage-${presentation.animation}`} style={style}>
       {presentation.message && (
         <section className="speech-bubble" data-interactive aria-live="polite">
+          <svg
+            className="bubble-outline"
+            viewBox="0 0 360 200"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              className="bubble-shape"
+              d="M180 11C85 2 17 32 12 87C8 137 74 168 160 171C185 173 207 170 227 166C227 178 218 187 208 193C238 184 259 172 267 156C319 138 348 115 348 86C349 40 269 8 180 11Z"
+              vectorEffect="non-scaling-stroke"
+            />
+            <path
+              className="bubble-sketch"
+              d="M27 72C40 42 76 25 119 23M9 121C17 146 35 160 56 167M310 17L314 6M326 27L336 17M336 43L349 38"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+          <div className="bubble-toolbar">
+            <button
+              type="button"
+              className="tool-button"
+              title="Settings"
+              aria-label="Settings"
+              onClick={onSettings}
+            >
+              ⚙
+            </button>
+          </div>
           <p>{presentation.message}</p>
           {presentation.canConfirm && (
             <div className="reminder-actions">
@@ -48,8 +76,14 @@ function ReminderPet({
                 I drank water!
               </button>
               {presentation.canSnooze && (
-                <button className="secondary" disabled={busy} onClick={onSnooze}>
-                  Remind me in {preferences.snoozeMinutes} minutes
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={onSnooze}
+                  aria-label={`Remind me in ${preferences.snoozeMinutes} minutes`}
+                  title={`Remind me in ${preferences.snoozeMinutes} minutes`}
+                >
+                  Snooze {preferences.snoozeMinutes} min
                 </button>
               )}
             </div>
@@ -65,17 +99,6 @@ function ReminderPet({
         side={preferences.screenPosition.side}
         onError={onError}
       />
-      <nav className="pet-toolbar" aria-label="Pet controls" data-interactive>
-        <button
-          type="button"
-          className="tool-button"
-          title="Settings"
-          aria-label="Settings"
-          onClick={onSettings}
-        >
-          ⚙
-        </button>
-      </nav>
     </div>
   )
 }
@@ -84,9 +107,9 @@ function App(): React.JSX.Element {
   const [snapshot, setSnapshot] = useState<PetSnapshot | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [error, setError] = useState(() =>
-    window.waterPet
+    window.waterAssistant
       ? ''
-      : 'Water Pet could not connect to its desktop service. Please restart the app.'
+      : 'Water Assistant could not connect to its desktop service. Please restart the app.'
   )
   const [busy, setBusy] = useState(false)
   const actionPending = useRef(false)
@@ -95,16 +118,16 @@ function App(): React.JSX.Element {
   }, [])
 
   const reportFailure = useCallback((failure: unknown): void => {
-    console.error('[Water Pet] Action failed', failure)
+    console.error('[Water Assistant] Action failed', failure)
     setError(failure instanceof Error ? failure.message : 'Something went wrong. Please try again.')
   }, [])
 
   useEffect(() => {
-    if (!window.waterPet) return
+    if (!window.waterAssistant) return
     let active = true
-    const unsubscribe = window.waterPet.onSnapshot(acceptSnapshot)
-    const unsubscribeSettings = window.waterPet.onSettingsVisibility(setSettingsOpen)
-    void window.waterPet
+    const unsubscribe = window.waterAssistant.onSnapshot(acceptSnapshot)
+    const unsubscribeSettings = window.waterAssistant.onSettingsVisibility(setSettingsOpen)
+    void window.waterAssistant
       .getSnapshot()
       .then((next) => {
         if (active) acceptSnapshot(next)
@@ -112,11 +135,8 @@ function App(): React.JSX.Element {
       .catch((failure: unknown) => {
         if (active) reportFailure(failure)
       })
-    let interactive = false
     const updatePointer = (next: boolean): void => {
-      if (interactive === next) return
-      interactive = next
-      window.waterPet.setInteractive(next)
+      window.waterAssistant.setInteractive(next)
     }
     const move = (event: MouseEvent): void => {
       updatePointer(event.target instanceof Element && !!event.target.closest('[data-interactive]'))
@@ -130,7 +150,7 @@ function App(): React.JSX.Element {
       unsubscribeSettings()
       document.removeEventListener('mousemove', move)
       document.removeEventListener('mouseleave', leave)
-      window.waterPet.setInteractive(false)
+      window.waterAssistant.setInteractive(false)
     }
   }, [acceptSnapshot, reportFailure])
 
@@ -153,7 +173,7 @@ function App(): React.JSX.Element {
 
   async function changeSettings(open: boolean): Promise<void> {
     try {
-      await window.waterPet.setSettingsOpen(open)
+      await window.waterAssistant.setSettingsOpen(open)
     } catch (failure) {
       reportFailure(failure)
     }
@@ -178,12 +198,12 @@ function App(): React.JSX.Element {
             canRemind={snapshot.reminder.phase === 'hidden'}
             onClose={() => void changeSettings(false)}
             onRemind={() => {
-              void run(() => window.waterPet.remindNow()).then((accepted) => {
+              void run(() => window.waterAssistant.remindNow()).then((accepted) => {
                 if (accepted) void changeSettings(false)
               })
             }}
             onSave={async (preferences) => {
-              if (await run(() => window.waterPet.savePreferences(preferences))) {
+              if (await run(() => window.waterAssistant.savePreferences(preferences))) {
                 await changeSettings(false)
               }
             }}
@@ -195,8 +215,8 @@ function App(): React.JSX.Element {
               key={`${reminder.reminderId}:${reminder.phase}:${reminder.phaseStartedAt}`}
               snapshot={snapshot}
               busy={busy}
-              onDrink={() => void run(() => window.waterPet.drink(reminder.reminderId))}
-              onSnooze={() => void run(() => window.waterPet.snooze(reminder.reminderId))}
+              onDrink={() => void run(() => window.waterAssistant.drink(reminder.reminderId))}
+              onSnooze={() => void run(() => window.waterAssistant.snooze(reminder.reminderId))}
               onSettings={() => void changeSettings(true)}
               onError={reportFailure}
             />

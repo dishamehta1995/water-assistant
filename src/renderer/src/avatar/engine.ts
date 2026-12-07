@@ -29,19 +29,19 @@ export function getPresentation(
 } {
   let message: string | null = null
   if (state.outcome === 'confirmed') message = preferences.messages.confirmed
-  else if (state.outcome === 'snoozed') message = preferences.messages.snoozed
-  else if (state.phase === 'awaiting' || state.phase === 'angry') {
-    message =
-      state.snoozeCount === 2
-        ? preferences.messages.third
-        : state.snoozeCount === 1
-          ? preferences.messages.second
-          : preferences.messages.first
+  else if (state.outcome === 'snoozed') {
+    message = state.snoozeCount === 2 ? preferences.messages.third : preferences.messages.snoozed
+  } else if (state.phase === 'angry') message = preferences.messages.limitExceeded
+  else if (state.phase === 'awaiting') {
+    message = state.snoozeCount > 0 ? preferences.messages.second : preferences.messages.first
   }
   return {
     animation: animations[state.phase],
-    message: message?.replaceAll('{snoozeMinutes}', String(state.snoozeDurationMinutes)) ?? null,
+    message:
+      state.phase === 'leaving'
+        ? null
+        : (message?.replaceAll('{snoozeMinutes}', String(state.snoozeDurationMinutes)) ?? null),
     canConfirm: state.phase === 'awaiting' || state.phase === 'angry',
-    canSnooze: state.phase === 'awaiting' && state.snoozeCount < 2
+    canSnooze: state.phase === 'awaiting' && !state.snoozeBlocked
   }
 }

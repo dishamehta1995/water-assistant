@@ -13,9 +13,9 @@ import { join } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { IPC } from '../shared/contracts'
-import type { PetSnapshot, Preferences } from '../shared/contracts'
+import type { PetSnapshot, Preferences, ScreenPoint } from '../shared/contracts'
 import { ReminderEngine } from './reminders'
-import { SettingsStore } from './settings'
+import { resolveUserDataDirectory, SettingsStore } from './settings'
 
 const WINDOW_WIDTH = 360
 const WINDOW_HEIGHT = 600
@@ -26,10 +26,35 @@ let settingsOpen = false
 let windowReady = false
 let quitting = false
 let positionTimer: ReturnType<typeof setTimeout> | undefined
+let pointerInteractive = false
+let dragOrigin: { pointer: ScreenPoint; position: ScreenPoint } | null = null
+
+function syncPointerEvents(): void {
+  mainWindow?.setIgnoreMouseEvents(!settingsOpen && !pointerInteractive && !dragOrigin, {
+    forward: true
+  })
+}
+
+function parseScreenPoint(value: unknown): ScreenPoint {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('x' in value) ||
+    !('y' in value) ||
+    typeof value.x !== 'number' ||
+    typeof value.y !== 'number' ||
+    !Number.isFinite(value.x) ||
+    !Number.isFinite(value.y) ||
+    Math.abs(value.x) > 100_000 ||
+    Math.abs(value.y) > 100_000
+  )
+    throw new Error('Invalid drag coordinates.')
+  return { x: Math.round(value.x), y: Math.round(value.y) }
+}
 
 function reportError(error: unknown): void {
-  console.error('[Water Pet]', error)
-  dialog.showErrorBox('Water Pet', error instanceof Error ? error.message : String(error))
+  console.error('[Water Assistant]', error)
+  dialog.showErrorBox('Water Assistant', error instanceof Error ? error.message : String(error))
 }
 
 function syncVisibility(snapshot = engine?.getSnapshot()): void {
@@ -40,7 +65,9 @@ function syncVisibility(snapshot = engine?.getSnapshot()): void {
   if (visible) {
     if (!mainWindow.isVisible()) mainWindow.showInactive()
   } else {
-    mainWindow.setIgnoreMouseEvents(true, { forward: true })
+    dragOrigin = null
+    pointerInteractive = false
+    syncPointerEvents()
     mainWindow.hide()
   }
 }
@@ -71,18 +98,22 @@ function positionFor(preferences: Preferences): { x: number; y: number } {
   }
 }
 
+function persistPosition(): void {
+  if (!engine || !mainWindow || quitting) return
+  const { x, y } = mainWindow.getBounds()
+  const preferences = engine.getSnapshot().preferences
+  if (preferences.screenPosition.x === x && preferences.screenPosition.y === y) return
+  engine.updatePreferences({
+    ...preferences,
+    screenPosition: { ...preferences.screenPosition, x, y }
+  })
+}
+
 function savePosition(): void {
   clearTimeout(positionTimer)
   positionTimer = setTimeout(() => {
-    if (!engine || !mainWindow || quitting) return
     try {
-      const { x, y } = mainWindow.getBounds()
-      const preferences = engine.getSnapshot().preferences
-      if (preferences.screenPosition.x === x && preferences.screenPosition.y === y) return
-      engine.updatePreferences({
-        ...preferences,
-        screenPosition: { ...preferences.screenPosition, x, y }
-      })
+      persistPosition()
     } catch (error) {
       reportError(error)
     }
@@ -90,7 +121,7 @@ function savePosition(): void {
 }
 
 function createWindow(): void {
-  if (!engine) throw new Error('Water Pet services must start before its window.')
+  if (!engine) throw new Error('Water Assistant services must start before its window.')
   const window = new BrowserWindow({
     width: WINDOW_WIDTH,
     height: WINDOW_HEIGHT,
@@ -143,7 +174,7 @@ function createWindow(): void {
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
   window.webContents.on('render-process-gone', (_event, details) => {
-    reportError(new Error(`Pet renderer stopped: ${details.reason}. Restart Water Pet.`))
+    reportError(new Error(`Pet renderer stopped: ${details.reason}. Restart Water Assistant.`))
   })
   const loading =
     is.dev && process.env['ELECTRON_RENDERER_URL']
@@ -154,14 +185,29 @@ function createWindow(): void {
 
 function setSettingsOpen(open: boolean): void {
   settingsOpen = open
+  dragOrigin = null
+  pointerInteractive = false
   syncVisibility()
   if (!mainWindow) return
+  syncPointerEvents()
   if (open) {
-    mainWindow.setIgnoreMouseEvents(false)
     mainWindow.show()
     keepOnScreen()
   }
   if (windowReady) mainWindow.webContents.send(IPC.settingsVisibility, open)
+}
+
+try {
+  const current = app.getPath('userData')
+  const compatible = resolveUserDataDirectory(
+    app.getPath('appData'),
+    current,
+    app.commandLine.hasSwitch('user-data-dir')
+  )
+  if (compatible !== current) app.setPath('userData', compatible)
+} catch (error) {
+  reportError(error)
+  app.exit(1)
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -171,7 +217,7 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(() => {
-      electronApp.setAppUserModelId('com.waterpet.app')
+      electronApp.setAppUserModelId('com.waterassistant.app')
       app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
       const store = new SettingsStore(app.getPath('userData'))
       engine = new ReminderEngine(store.load(Date.now()), {
@@ -187,7 +233,7 @@ if (!app.requestSingleInstanceLock()) {
           event.sender !== mainWindow.webContents ||
           event.senderFrame !== mainWindow.webContents.mainFrame
         )
-          throw new Error('Untrusted Water Pet IPC request.')
+          throw new Error('Untrusted Water Assistant IPC request.')
       }
 
       function handle<T>(channel: string, action: (value: unknown) => T): void {
@@ -196,7 +242,7 @@ if (!app.requestSingleInstanceLock()) {
             trusted(event)
             return action(value)
           } catch (error) {
-            console.error(`[Water Pet] ${channel}`, error)
+            console.error(`[Water Assistant] ${channel}`, error)
             throw error
           }
         })
@@ -233,13 +279,44 @@ if (!app.requestSingleInstanceLock()) {
         if (typeof value !== 'boolean') throw new Error('Invalid settings visibility.')
         setSettingsOpen(value)
       })
+      handle(IPC.startDrag, (value) => {
+        const pointer = parseScreenPoint(value)
+        if (!mainWindow || !mainWindow.isVisible() || settingsOpen || dragOrigin) {
+          throw new Error('The avatar cannot start dragging right now.')
+        }
+        const [x, y] = mainWindow.getPosition()
+        dragOrigin = { pointer, position: { x, y } }
+        syncPointerEvents()
+      })
+      handle(IPC.moveDrag, (value) => {
+        const pointer = parseScreenPoint(value)
+        if (!mainWindow || !dragOrigin) return
+        const area = screen.getDisplayNearestPoint(pointer).workArea
+        const x = dragOrigin.position.x + pointer.x - dragOrigin.pointer.x
+        const y = dragOrigin.position.y + pointer.y - dragOrigin.pointer.y
+        mainWindow.setPosition(
+          Math.max(area.x, Math.min(x, area.x + area.width - WINDOW_WIDTH)),
+          Math.max(area.y, Math.min(y, area.y + area.height - WINDOW_HEIGHT))
+        )
+      })
+      handle(IPC.endDrag, () => {
+        dragOrigin = null
+        syncPointerEvents()
+        clearTimeout(positionTimer)
+        persistPosition()
+      })
       ipcMain.on(IPC.interactive, (event, value: unknown) => {
         try {
           trusted(event)
           if (typeof value !== 'boolean') throw new Error('Invalid pointer interaction request.')
-          mainWindow?.setIgnoreMouseEvents(!value && !settingsOpen, { forward: true })
+          const next =
+            value && (settingsOpen || reminderEngine.getSnapshot().reminder.phase !== 'hidden')
+          if (pointerInteractive !== next) {
+            pointerInteractive = next
+            syncPointerEvents()
+          }
         } catch (error) {
-          console.error('[Water Pet] Pointer interaction failed', error)
+          console.error('[Water Assistant] Pointer interaction failed', error)
         }
       })
       createWindow()
@@ -247,7 +324,7 @@ if (!app.requestSingleInstanceLock()) {
       const trayIcon = nativeImage.createFromPath(icon).resize({ width: 18, height: 18 })
       trayIcon.setTemplateImage(true)
       tray = new Tray(trayIcon)
-      tray.setToolTip('Water Pet')
+      tray.setToolTip('Water Assistant')
       tray.setContextMenu(
         Menu.buildFromTemplate([
           { label: 'Settings…', click: () => setSettingsOpen(true) },
@@ -263,7 +340,7 @@ if (!app.requestSingleInstanceLock()) {
             }
           },
           { type: 'separator' },
-          { label: 'Quit Water Pet', click: () => app.quit() }
+          { label: 'Quit Water Assistant', click: () => app.quit() }
         ])
       )
       tray.on('click', () => setSettingsOpen(true))
@@ -286,8 +363,13 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.on('before-quit', () => {
-  quitting = true
   clearTimeout(positionTimer)
+  try {
+    persistPosition()
+  } catch (error) {
+    reportError(error)
+  }
+  quitting = true
   engine?.dispose()
   tray?.destroy()
 })

@@ -1,7 +1,7 @@
-import type { WaterPetAPI } from '../shared/contracts'
+import type { WaterAssistantAPI } from '../shared/contracts'
 
 declare global {
   interface Window {
-    waterPet: WaterPetAPI
+    waterAssistant: WaterAssistantAPI
   }
 }

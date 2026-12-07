@@ -1,4 +1,4 @@
-# Water Pet
+# Water Assistant
 
 A small, local-only desktop hydration companion for macOS. It stays hidden until
 a water reminder is due, walks in, waves a bottle, and leaves after your response.
@@ -53,35 +53,51 @@ $ npm run dev
 ```
 
 React changes use Fast Refresh; main/preload changes rebuild and restart Electron.
-No browser or backend is needed. Drag the pet itself to move it. Transparent areas
-pass mouse input through to other applications on macOS and Windows.
+No browser or backend is needed. Drag the pet itself to move it. Pointer capture
+and a narrow, sender-checked drag API move only the assistant's window, keep it
+within a display's work area, and save its position when the drag finishes.
+Click-through stays disabled during a drag, including when the pointer leaves the
+window. Transparent areas pass mouse input through to other applications on
+macOS and Windows.
 
 ### Using your pet
 
 - The pet and its native window are hidden between reminders. Use the menu-bar
-  tray to open **Settings**, **Remind me now**, or **Quit Water Pet**. The Dock icon
+  tray to open **Settings**, **Remind me now**, or **Quit Water Assistant**. The Dock icon
   remains hidden. There is no permanent desktop toolbar.
 - The first regular reminder is due after 45 minutes. It walks in, waves its
   bottle, and says **Hey, time to hydrate!**.
 - Choose **I drank water!** to celebrate with **Yay! Good job!**, walk out, reset
   escalation, and schedule the next regular reminder.
-- Choose **Remind me in 10 minutes** to nod, say **Okay, I'll be back!**, walk out,
+- Choose **Snooze 10 min** to nod, say **Okay, I'll be back!**, walk out,
   increment the snooze count, and schedule the next reminder.
 - After one snooze: **It's been 10 minutes. Hydrate now!** with the same actions.
-- After two snoozes: an angry pet says **You've snoozed me twice already!** and
-  offers **only** confirmation. Both the UI and main-process rules forbid a third
-  snooze. The pet waits for confirmation while the schedule remains active.
+- The default allows **three snoozes per reminder cycle**. The third accepted
+  snooze says **You've snoozed me twice already!**, then walks out normally.
+  That warning does not appear merely because the third reminder has arrived.
+- Once the allowed snoozes have been used, the next reminder still offers both
+  actions. Only another **snooze attempt** makes the pet angry and displays
+  **You already sent me away multiple times. Not again.** The pet stays visible
+  with **only** confirmation; no snooze is counted and no new deadline is scheduled.
 - Drag the visible pet to save its position. Settings can reset it to the bottom
   left or right. Coordinates are clamped to available displays after changes.
-- Settings support interval (1–1440 minutes), snooze (1–240 minutes), avatar size
+- Settings support interval (1–1440 minutes), snooze duration (1–240 minutes),
+  allowed snoozes (0–100; default 3), avatar size
   (Droplet: 80–180px; My Pet: 160–360px), enabled/disabled, active days/hours, avatar selection, position, and
-  five custom messages. Choose **My Pet** to use the bundled PNG character, or
+  six custom messages. Choose **My Pet** to use the bundled PNG character, or
   **Droplet** to keep the original CSS character. Existing selections are preserved.
 - Messages are plain text (1–160 characters). `{snoozeMinutes}` expands to the
   duration of the last accepted snooze. Defaults use exactly the wording above;
   changing the snooze setting changes the button and actual duration.
-- Comic-style speech bubbles use compact action buttons. The settings shortcut
-  sits beside the avatar's upper-right corner and moves with it.
+- The hand-drawn oval speech bubble sits close to the visible head, accounting
+  for transparent PNG padding. Compact actions stay in one row. The small
+  settings icon is inside its upper-right corner with a 24px clickable target;
+  settings also remain available from the tray. Long custom messages scroll
+  inside the oval. The bubble disappears as soon as walking out begins.
+- The UI follows [the portfolio's](https://mehtadisha.vercel.app/) typography and
+  palette: Arial/Helvetica text, Georgia headings, cream surfaces, rose accents,
+  warm borders, and dark pill buttons. Fonts are local system fonts, so no remote
+  requests or new dependencies are needed; the desktop background stays transparent.
 
 ### Scheduling and persistence
 
@@ -97,6 +113,10 @@ pass mouse input through to other applications on macOS and Windows.
   history. Enabling resumes the persisted deadline, deferring it to an active time
   if necessary. Changing a regular interval rebases a hidden regular countdown;
   it does not change a snoozed countdown.
+- A refused snooze remains blocked across restarts, disabled reminders, and active
+  hours. Raising the allowed count above the count already used unlocks snoozing
+  without clearing history. Lowering it never cancels an already accepted snooze.
+  Setting the limit to 0 refuses the first snooze attempt.
 - Sleep/wake and restarts reconcile timestamps. Missed intervals never generate
   a backlog. Interrupted response animations settle using their original exit
   time; an overdue next reminder starts at most one fresh entrance.
@@ -105,11 +125,19 @@ pass mouse input through to other applications on macOS and Windows.
 
 Settings and the complete reminder lifecycle are validated and atomically saved
 together in `water-pet.json` inside Electron's `userData` directory (normally
-`~/Library/Application Support/water-pet` on macOS). Existing `preferences.json`
+`~/Library/Application Support/Water Assistant` on macOS for new installations).
+The legacy data filename is intentionally retained. Existing data in
+`~/Library/Application Support/water-pet` or `~/Library/Application Support/Water Pet`
+continues to be used after the rename, unless the new location already has saved
+data. An explicit `--user-data-dir` always takes precedence, including for tests.
+Existing `preferences.json`
 is migrated on first launch without modifying the legacy file. Storage failures
 are reported; failed writes consume neither an action nor a snooze. Invalid files
 stop startup explicitly rather than silently erasing reminder history. To recover,
 back up/rename the invalid file; a remaining legacy file is imported again.
+Version-one lifecycle files are atomically upgraded to version two, preserving
+counts, deadlines, positioning, and custom messages. The previous automatic angry
+prompt after two snoozes becomes an actionable prompt, allowing the third snooze.
 
 ### Architecture
 
@@ -122,12 +150,13 @@ back up/rename the invalid file; a remaining legacy file is imported again.
   wake handling, and sender-checked IPC.
 - `src/main/settings.ts`: atomic local state/preferences persistence and migration.
 - `src/shared/`: settings schema/defaults and typed IPC contracts.
-- `src/preload/`: only the narrow `window.waterPet` bridge; no generic IPC,
+- `src/preload/`: only the narrow `window.waterAssistant` bridge; no generic IPC,
   filesystem, Node.js, or Electron API is exposed.
 - `src/renderer/src/avatar/engine.ts`: presentation mapping for all eight visual
   states and message selection, independent of timing and scheduling.
-- `src/renderer/src/avatar/Avatar.tsx`: configurable avatar component registry;
-  both CSS and PNG-frame characters implement the same visual contract.
+- `src/renderer/src/avatar/Avatar.tsx`: configurable avatar component registry
+  and captured-pointer dragging; both CSS and PNG-frame characters implement
+  the same visual contract.
 - `src/renderer/src/avatar/FrameAvatar.tsx`: frame playback and active-sequence
   preloading. Playback follows phase timestamps, stops on unmount, and respects
   reduced-motion preferences. Asset failures are shown in the existing error UI.
@@ -167,15 +196,16 @@ macOS metadata files are not imported or bundled. Original artwork is not modifi
 
 ### State transitions
 
-| State            | Next transition                                                                                           |
-| ---------------- | --------------------------------------------------------------------------------------------------------- |
-| Hidden           | A due, eligible deadline starts walk-in (Droplet: 1.1s; My Pet: 2.6s)                                     |
-| Entering         | Wave the water bottle (1s)                                                                                |
-| Waving           | Idle prompt, or angry prompt after two snoozes                                                            |
-| Awaiting / Angry | Confirmation → celebrate; snooze → nod (ordinary prompt only)                                             |
-| Acknowledging    | Show acknowledgment for 1.4s, then walk out                                                               |
-| Celebrating      | Show celebration for 1.8s, then walk out                                                                  |
-| Leaving          | After walking out (Droplet: 1.1s; My Pet: 2.6s), hide, update snooze count, and persist the next deadline |
+| State         | Next transition                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------- |
+| Hidden        | A due, eligible deadline starts walk-in (Droplet: 1.1s; My Pet: 2.6s)                                     |
+| Entering      | Wave the water bottle (1s)                                                                                |
+| Waving        | Idle prompt, or the angry prompt if a previous over-limit attempt remains blocked                         |
+| Awaiting      | Confirmation → celebrate; allowed snooze → nod; over-limit attempt → angry without leaving                |
+| Angry         | Confirmation → celebrate; no additional snooze                                                            |
+| Acknowledging | Show acknowledgment for 1.4s, then walk out                                                               |
+| Celebrating   | Show celebration for 1.8s, then walk out                                                                  |
+| Leaving       | After walking out (Droplet: 1.1s; My Pet: 2.6s), hide, update snooze count, and persist the next deadline |
 
 Avatar states are `hidden`, `walk-in`, `idle`, `wave-bottle`, `nod`, `celebrate`,
 `angry`, and `walk-out`. The main process controls lifecycle timing, not CSS.
@@ -189,7 +219,9 @@ npm run lint
 npm run build
 ```
 
-The automated tests cover full two-snooze escalation, mandatory third confirmation,
+The automated tests cover three accepted snoozes and a refused fourth attempt,
+configurable/zero limits, limit changes, persisted blocking, version-one migration,
+hidden speech during departure, renamed-app data compatibility,
 exact default messages, duplicate/stale actions, persisted restarts, sleep/wake,
 active days/overnight hours, failed-write retries, legacy migration, and validation.
 Avatar tests cover playback looping, phase-fitting, reduced motion, selection
@@ -232,4 +264,4 @@ The bundle is written under `dist/mac-arm64` on Apple Silicon.
   install script blocked by npm's existing policy during setup. It is not needed
   for the macOS development milestone; Windows packaging is not verified.
 
-# water-pet
+Source: [water-assistant](https://github.com/dishamehta1995/water-assistant).

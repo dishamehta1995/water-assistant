@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Preferences } from '../../../shared/contracts'
-import { AVATAR_OPTIONS } from '../../../shared/contracts'
+import { AVATAR_OPTIONS, MAX_SNOOZES } from '../../../shared/contracts'
 import { getAvatarSize } from '../avatar/engine'
 
 interface Props {
@@ -23,8 +23,9 @@ const DAYS = [
 ]
 const MESSAGE_FIELDS = [
   ['first', 'First reminder'],
-  ['second', 'After one snooze'],
-  ['third', 'After two snoozes'],
+  ['second', 'Follow-up reminder'],
+  ['third', 'Third snooze acknowledgment'],
+  ['limitExceeded', 'Snooze limit exceeded'],
   ['snoozed', 'Snooze acknowledgment'],
   ['confirmed', 'Celebration']
 ] as const
@@ -39,6 +40,7 @@ export function Settings({
 }: Props): React.JSX.Element {
   const [interval, setInterval] = useState(String(preferences.reminderIntervalMinutes))
   const [snooze, setSnooze] = useState(String(preferences.snoozeMinutes))
+  const [maxSnoozes, setMaxSnoozes] = useState(String(preferences.maxSnoozes))
   const [size, setSize] = useState(preferences.characterSize)
   const [enabled, setEnabled] = useState(preferences.remindersEnabled)
   const [hours, setHours] = useState(preferences.activeHours)
@@ -51,13 +53,14 @@ export function Settings({
     <form
       className="settings-panel"
       data-interactive
-      aria-label="Water Pet settings"
+      aria-label="Water Assistant settings"
       onSubmit={(event) => {
         event.preventDefault()
         void onSave({
           ...preferences,
           reminderIntervalMinutes: Number(interval),
           snoozeMinutes: Number(snooze),
+          maxSnoozes: Number(maxSnoozes),
           characterSize: size,
           remindersEnabled: enabled,
           activeHours: hours,
@@ -69,7 +72,7 @@ export function Settings({
       }}
     >
       <header>
-        <h1>A little hydration, your way.</h1>
+        <h1>Water Assistant settings</h1>
       </header>
       <fieldset disabled={busy}>
         <label className="toggle">
@@ -102,6 +105,23 @@ export function Settings({
             />
           </label>
         </div>
+        <label>
+          Allowed snoozes
+          <input
+            type="number"
+            min="0"
+            max={MAX_SNOOZES}
+            step="1"
+            required
+            value={maxSnoozes}
+            onChange={(event) => setMaxSnoozes(event.target.value)}
+            aria-describedby="snooze-limit-help"
+          />
+        </label>
+        <p className="muted" id="snooze-limit-help">
+          Per reminder cycle (0–{MAX_SNOOZES}). The next attempt after this limit must be confirmed
+          instead. Set 0 to refuse every snooze.
+        </p>
         <label>
           Character size <span className="muted">{getAvatarSize(avatar, size)}px</span>
           <input

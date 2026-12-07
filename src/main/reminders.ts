@@ -128,7 +128,7 @@ export class ReminderEngine {
 
   private commit(reminder: ReminderState, preferences = this.data.preferences): void {
     if (reminder === this.data.reminder && preferences === this.data.preferences) return
-    const next: StoredPet = { schemaVersion: 1, preferences, reminder }
+    const next: StoredPet = { schemaVersion: 2, preferences, reminder }
     // Persist first: a rejected disk write must not consume an action or publish success.
     this.services.persist(next)
     this.data = next
