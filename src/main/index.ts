@@ -170,7 +170,7 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(() => {
-      electronApp.setAppUserModelId('com.waterassistant.app')
+      electronApp.setAppUserModelId('io.github.dishamehta1995.waterassistant')
       app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
       const store = new SettingsStore(app.getPath('userData'))
       engine = new ReminderEngine(store.load(Date.now()), {
@@ -249,7 +249,6 @@ if (!app.requestSingleInstanceLock()) {
       createWindow()
       reminderEngine.start()
       const trayIcon = nativeImage.createFromPath(icon).resize({ width: 18, height: 18 })
-      trayIcon.setTemplateImage(true)
       tray = new Tray(trayIcon)
       tray.setToolTip('Water Assistant')
       tray.setContextMenu(

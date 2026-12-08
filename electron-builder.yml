@@ -1,17 +1,19 @@
-appId: com.waterassistant.app
+appId: io.github.dishamehta1995.waterassistant
 productName: Water Assistant
+copyright: Copyright (c) 2026 Disha Mehta
 directories:
   buildResources: build
+  output: dist
+asar: true
 files:
-  - '!**/.vscode/*'
-  - '!src/*'
-  - '!tests/**'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - out/**
+  - resources/**
+  - package.json
+  - '!**/*.map'
+  - '!**/.DS_Store'
 asarUnpack:
   - resources/**
+publish: null
 win:
   executableName: water-assistant
 nsis:
@@ -20,13 +22,37 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
+  target:
+    - target: dmg
+      arch:
+        - universal
+  icon: build/icon.icns
   category: public.app-category.healthcare-fitness
+  minimumSystemVersion: '13.0'
+  hardenedRuntime: true
+  forceCodeSigning: true
+  type: distribution
+  entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     LSUIElement: true
-  notarize: false
 dmg:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${name}-${version}-${arch}.${ext}
+  title: ${productName} ${version}
+  icon: build/icon.icns
+  backgroundColor: '#f4eee9'
+  iconSize: 100
+  window:
+    width: 540
+    height: 360
+  contents:
+    - x: 140
+      y: 170
+      type: file
+    - x: 400
+      y: 170
+      type: link
+      path: /Applications
 linux:
   target:
     - AppImage

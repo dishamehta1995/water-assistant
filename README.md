@@ -239,25 +239,128 @@ compatibility, and PNG frame dimensions/alpha-channel format.
 
 ### Build
 
-```bash
-# For windows
-$ npm run build:win
+#### macOS distribution
 
-# For macOS
-$ npm run build:mac
+The existing electron-vite / electron-builder pipeline builds the main process,
+preload, and React renderer before packaging. The permanent application name is
+**Water Assistant** and its bundle ID is **`io.github.dishamehta1995.waterassistant`**.
+Keep this ID stable across future releases. The version comes from `package.json`
+(currently `1.0.0`). Electron 44 requires **macOS 13 or later**.
 
-# For Linux
-$ npm run build:linux
-```
-
-For a local, unsigned macOS application bundle:
+Build on macOS with Xcode Command Line Tools installed (`xcode-select --install`).
+Use `npm ci` to reproduce the locked dependencies, then:
 
 ```bash
-npm run build
-CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --dir --publish=never
+# One universal DMG for Apple Silicon and Intel (recommended)
+npm run build:mac
+
+# Optional smaller, architecture-specific installers
+npm run build:mac:arm64
+npm run build:mac:x64
 ```
 
-The bundle is written under `dist/mac-arm64` on Apple Silicon.
+| Command           | Installer                                  | Application bundle                       |
+| ----------------- | ------------------------------------------ | ---------------------------------------- |
+| `build:mac`       | `dist/water-assistant-1.0.0-universal.dmg` | `dist/mac-universal/Water Assistant.app` |
+| `build:mac:arm64` | `dist/water-assistant-1.0.0-arm64.dmg`     | `dist/mac-arm64/Water Assistant.app`     |
+| `build:mac:x64`   | `dist/water-assistant-1.0.0-x64.dmg`       | `dist/mac/Water Assistant.app`           |
+
+These commands type-check first, never publish, and require a **Developer ID
+Application** signing identity. Hardened runtime and the existing entitlements
+are enabled. Configure signing/notarization credentials outside the repository,
+for example an installed certificate selected with `CSC_NAME` (or `CSC_LINK`
+and `CSC_KEY_PASSWORD`) and a stored notarytool profile:
+
+```bash
+export CSC_NAME="Developer ID Application: Your Name (TEAMID)"
+export APPLE_KEYCHAIN_PROFILE="water-assistant-notary"
+npm run build:mac
+
+# After a signed, notarized release build:
+xcrun stapler validate "dist/mac-universal/Water Assistant.app"
+spctl --assess --type execute --verbose=2 "dist/mac-universal/Water Assistant.app"
+```
+
+Create the keychain profile with `xcrun notarytool store-credentials` using your
+Apple Developer credentials. electron-builder runs notarization when supported
+credentials are supplied; **signing alone does not guarantee notarization**.
+Do not distribute a release until notarization/stapling and Gatekeeper assessment
+pass. No signing identity is bundled, and no credentials belong in source control.
+This checkout has no installed Developer ID certificate, so public signing and
+notarization have not been verified here.
+
+For **local testing only**, without Apple Developer credentials:
+
+```bash
+npm run build:mac:unsigned
+```
+
+This explicitly uses an ad-hoc signature, disables hardened runtime/notarization
+for the test build only, and writes
+`dist/water-assistant-1.0.0-universal-unsigned.dmg`. It is **not a notarized public
+release** and may be blocked by Gatekeeper on another Mac.
+
+**macOS 27 DMG workaround:** electron-builder's bundled `dmgbuild` helper fails
+on this machine with `Unable to detach device cleanly / Resource busy`, even
+though app packaging succeeds. An explicit native-folder-image command avoids
+that helper; it is not an automatic or silent fallback:
+
+```bash
+# Create the universal test application without invoking the DMG helper:
+npm run build:mac:unsigned -- --dir
+# Package that existing application using macOS hdiutil:
+npm run build:mac:dmg-native
+```
+
+For a signed release use `npm run build:mac -- --dir` before the same native
+command. It verifies the existing app's code signature and bundle identity,
+preserves the app via `ditto`, includes the branded volume icon and Applications
+shortcut, and uses the default Finder layout rather than the builder's custom
+icon positions. It labels apps without a Developer ID signature `-unsigned`;
+it does not sign or notarize them. Optional arguments select a prebuilt
+architecture: `npm run build:mac:dmg-native -- arm64` or `-- x64`.
+All installers are written to `dist/`; the app must already exist in the
+corresponding bundle path in the table.
+
+The supplied Water Assistant artwork is stored as a 1024px `build/icon.png`,
+a full-resolution `build/icon.icns`, a multi-size `build/icon.ico`, and the
+runtime/menu-bar `resources/icon.png`. The original supplied file is not needed
+to build. DMG metadata includes the product/version title and Applications
+shortcut. The standard electron-builder DMG also uses a warm background and
+explicit icon positions.
+
+The package allowlist includes only `out/**`, `resources/**`, and application
+metadata, plus the production dependencies electron-builder resolves.
+All **40 numbered avatar frames** are explicitly imported by Vite and copied into
+`out/renderer/assets/`; shared defaults/messages are compiled into the main and
+renderer bundles. The runtime icon is unpacked from ASAR for native access.
+User preferences remain writable under `userData`, never in the app bundle.
+Source files, tests, build scripts, development dependencies, source maps,
+environment files, and repository files are not shipped. The unused updater
+dependency/configuration has been removed; publishing is disabled and there
+are **no auto-updates**.
+
+**Verified locally:** the universal DMG was generated through the native command,
+its checksum and contents verified, and its application copied outside the
+checkout. Both the arm64 and x64/Rosetta launches loaded via `file://`, decoded
+all 40 packaged frames, displayed Settings and reminders, accepted confirmation,
+and retained preferences/deadlines after restart. An intentionally invalid
+development-server URL was supplied and no HTTP requests occurred. The original
+avatar files matched the packaged copies byte-for-byte. Testing on a physical
+Intel Mac and testing a signed/notarized download remain release checks.
+
+To install, open the DMG and drag **Water Assistant.app** to **Applications**.
+Launch it there; it lives in the menu bar and hides between reminders, so there
+is intentionally no permanent Dock icon or window.
+
+#### Other platforms
+
+```bash
+npm run build:win
+npm run build:linux
+```
+
+Windows/Linux distribution remains unverified.
 
 ### Milestone limitations
 
@@ -268,8 +371,9 @@ The bundle is written under `dist/mac-arm64` on Apple Silicon.
   Settings temporarily replace the pet; scheduling continues in the background.
 - Workspace/full-screen visibility depends on macOS and the foreground app.
   Windows/Linux packaging and native interaction have not been verified.
-- The tray/app icons are still template artwork. macOS distribution needs your
-  signing identity and notarization; this milestone does not configure either.
+- macOS bundles and a universal local-test DMG are verified. Public distribution
+  still needs your Developer ID certificate and successful notarization; the
+  local test installer is deliberately ad-hoc signed, not a public release.
 - One transitive Windows packaging dependency (`electron-winstaller`) had its
   install script blocked by npm's existing policy during setup. It is not needed
   for the macOS development milestone; Windows packaging is not verified.
