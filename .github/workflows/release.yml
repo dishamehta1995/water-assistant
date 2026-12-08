@@ -1,0 +1,202 @@
+name: Desktop release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.platform }} / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: mac
+            arch: arm64
+            runner: macos-15
+          - platform: mac
+            arch: x64
+            runner: macos-15-intel
+          - platform: windows
+            arch: x64
+            runner: windows-2025
+          - platform: windows
+            arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      TARGET_ARCH: ${{ matrix.arch }}
+      TARGET_PLATFORM: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+          cache: npm
+      - name: Validate architecture and version tag
+        run: |
+          node --input-type=module -e "
+            import assert from 'node:assert/strict';
+            import { readFileSync } from 'node:fs';
+            assert.equal(process.arch, process.env.TARGET_ARCH);
+            if (process.env.GITHUB_REF_TYPE === 'tag') {
+              const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+              assert.equal(process.env.GITHUB_REF_NAME, 'v' + version, 'Tag must match package.json version');
+            }
+          "
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+
+      - name: Package macOS DMG and ZIP
+        if: matrix.platform == 'mac'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          $signed = -not [string]::IsNullOrWhiteSpace($env:CSC_LINK)
+          $notary = @($env:APPLE_ID, $env:APPLE_APP_SPECIFIC_PASSWORD, $env:APPLE_TEAM_ID)
+          if ($signed -and ($notary | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) {
+            throw 'Signed macOS builds require all three Apple notarization secrets.'
+          }
+          if (-not $signed -and ((-not [string]::IsNullOrEmpty($env:CSC_KEY_PASSWORD)) -or
+              ($notary | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -gt 0)) {
+            throw 'Incomplete macOS signing secrets. Configure the full set or remove them for a test build.'
+          }
+          $flags = @('--mac', "--$env:TARGET_ARCH", '--publish', 'never')
+          if (-not $signed) {
+            $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+            $flags += @('--config.mac.forceCodeSigning=false', '--config.mac.identity=-',
+              '--config.mac.hardenedRuntime=false', '--config.mac.notarize=false',
+              '--config.mac.artifactName=${name}-${version}-${arch}-unsigned.${ext}',
+              '--config.dmg.artifactName=${name}-${version}-${arch}-unsigned.${ext}')
+          }
+          npx --no-install electron-builder @flags
+          if ($LASTEXITCODE -ne 0) { throw 'macOS packaging failed.' }
+          if ($signed) {
+            $folder = if ($env:TARGET_ARCH -eq 'x64') { 'mac' } else { 'mac-arm64' }
+            xcrun stapler validate "dist/$folder/Water Assistant.app"
+            if ($LASTEXITCODE -ne 0) { throw 'Notarization ticket validation failed.' }
+            spctl --assess --type execute --verbose=2 "dist/$folder/Water Assistant.app"
+            if ($LASTEXITCODE -ne 0) { throw 'Gatekeeper assessment failed.' }
+          }
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/*.dmg, dist/*.zip release/
+          @{ platform = 'mac'; arch = $env:TARGET_ARCH; signed = $signed } |
+            ConvertTo-Json | Set-Content "release/status-mac-$env:TARGET_ARCH.json"
+
+      - name: Package Windows NSIS installer
+        if: matrix.platform == 'windows'
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+        run: |
+          $signed = -not [string]::IsNullOrWhiteSpace($env:CSC_LINK)
+          if (-not $signed -and -not [string]::IsNullOrEmpty($env:CSC_KEY_PASSWORD)) {
+            throw 'WINDOWS_CSC_LINK is missing.'
+          }
+          $flags = @('--win', "--$env:TARGET_ARCH", '--publish', 'never')
+          if (-not $signed) {
+            $flags += @('--config.win.forceCodeSigning=false',
+              '--config.nsis.artifactName=${name}-${version}-windows-${arch}-unsigned-setup.${ext}')
+          }
+          npx --no-install electron-builder @flags
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed.' }
+          if ($signed) {
+            $installer = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+            if ((Get-AuthenticodeSignature $installer.FullName).Status -ne 'Valid') {
+              throw 'Installer Authenticode validation failed.'
+            }
+          }
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/*-setup.exe release/
+          @{ platform = 'windows'; arch = $env:TARGET_ARCH; signed = $signed } |
+            ConvertTo-Json | Set-Content "release/status-windows-$env:TARGET_ARCH.json"
+
+      - name: Smoke-test standalone macOS app
+        if: matrix.platform == 'mac'
+        run: |
+          $folder = if ($env:TARGET_ARCH -eq 'x64') { 'mac' } else { 'mac-arm64' }
+          npm run test:packaged -- "dist/$folder/Water Assistant.app"
+
+      - name: Install and smoke-test Windows app
+        if: matrix.platform == 'windows'
+        run: |
+          $installer = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          $installDir = Join-Path $env:RUNNER_TEMP 'WaterAssistantInstall'
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "NSIS installation failed: $($process.ExitCode)" }
+          npm run test:packaged -- "$installDir/water-assistant.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Windows smoke test failed.' }
+          $uninstaller = Join-Path $installDir 'Uninstall Water Assistant.exe'
+          $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Uninstall failed: $($process.ExitCode)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: release
+          merge-multiple: true
+      - name: Determine release status
+        id: release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+          const files = readdirSync('release').filter(name => /^status-.*\.json$/.test(name));
+          if (files.length !== 4) throw new Error('All four tested platform builds are required.');
+          const statuses = files.map(name => JSON.parse(readFileSync('release/' + name, 'utf8')));
+          const unsigned = statuses.some(status => !status.signed);
+          appendFileSync(process.env.GITHUB_OUTPUT, `prerelease=${unsigned || process.env.TAG.includes('-')}\n`);
+          writeFileSync('release-notes.md', [
+            unsigned ? '## Test prerelease — not fully signed/notarized' : '## Water Assistant',
+            'macOS 13+: open the DMG and drag Water Assistant into Applications, or extract the ZIP.',
+            'Windows 10/11: choose the x64 or arm64 NSIS setup EXE for your processor.',
+            unsigned ? 'Unsigned/ad-hoc builds can trigger Gatekeeper or SmartScreen warnings. These are test installers, not a fully trusted public release.' : 'Builds are signed; macOS builds are notarized.',
+            'The assistant starts quietly in the menu bar/system tray. Choose Remind me now to preview it.',
+            'Launch at login is opt-in. Avatar uploads remain deferred to v2. No auto-updates.',
+            ...statuses.map(s => `- ${s.platform}/${s.arch}: ${s.signed ? 'signed' : 'unsigned / test only'}`)
+          ].join('\n\n'));
+          NODE
+      - uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ steps.release.outputs.prerelease == 'true' }}
+          body_path: release-notes.md
+          fail_on_unmatched_files: true
+          files: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe

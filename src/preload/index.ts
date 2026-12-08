@@ -17,6 +17,8 @@ const waterAssistant: WaterAssistantAPI = {
     return () => ipcRenderer.removeListener(IPC.changed, handler)
   },
   setSettingsOpen: (open) => ipcRenderer.invoke(IPC.setSettingsOpen, open),
+  getLoginSettings: () => ipcRenderer.invoke(IPC.getLoginSettings),
+  setLoginSettings: (enabled) => ipcRenderer.invoke(IPC.setLoginSettings, enabled),
   onSettingsVisibility: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, open: boolean): void => listener(open)
     ipcRenderer.on(IPC.settingsVisibility, handler)

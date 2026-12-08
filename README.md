@@ -1,6 +1,6 @@
 # Water Assistant
 
-A small, local-only desktop hydration companion for macOS. It stays hidden until
+A small, local-only desktop hydration companion for macOS and Windows. It stays hidden until
 a water reminder is due, walks in, waves a bottle, and leaves after your response.
 
 ## Architecture audit and evolution
@@ -65,6 +65,15 @@ remain interactive.
 - The pet and its native window are hidden between reminders. Use the menu-bar
   tray to open **Settings**, **Remind me now**, or **Quit Water Assistant**. The Dock icon
   remains hidden. There is no permanent desktop toolbar.
+- On Windows, use the notification-area/system tray (possibly under the hidden
+  icons arrow). The assistant has no permanent taskbar button.
+- **Launch at login** is opt-in and off for a new installation. Install/move the
+  app to its permanent location first, then enable it in Settings. This toggle
+  applies immediately and reads actual OS state rather than a second saved flag.
+  macOS may require approval under **System Settings → General → Login Items**;
+  Windows startup entries can be disabled under **Settings → Apps → Startup**.
+  Startup is quiet; reminders follow their saved deadlines. Development and
+  explicit `--user-data-dir` profiles cannot change system login registration.
 - The first regular reminder is due after 45 minutes. It walks in, waves its
   bottle, and says **Hey, time to hydrate!**.
 - Choose **I drank water!** to celebrate with **Yay! Good job!**, walk out, reset
@@ -132,6 +141,12 @@ The legacy data filename is intentionally retained. Existing data in
 `~/Library/Application Support/water-pet` or `~/Library/Application Support/Water Pet`
 continues to be used after the rename, unless the new location already has saved
 data. An explicit `--user-data-dir` always takes precedence, including for tests.
+On Windows, new installations normally use `%APPDATA%\Water Assistant`.
+Paths come from `app.getPath('userData')`, not hard-coded macOS directories.
+The same legacy-directory migration applies on Windows. The installer does not
+erase preferences on uninstall. Custom uploads remain deferred to v2; there
+are no writable custom assets in the app bundle. Future private avatar copies
+belong under `path.join(app.getPath('userData'), 'avatars')` on each platform.
 Existing `preferences.json`
 is migrated on first launch without modifying the legacy file. Storage failures
 are reported; failed writes consume neither an action nor a snooze. Invalid files
@@ -150,6 +165,8 @@ prompt after two snoozes becomes an actionable prompt, allowing the third snooze
   reconciliation. It never depends on mounted React components.
 - `src/main/index.ts`: hidden/floating native window, tray, display positioning,
   wake handling, and sender-checked IPC.
+- `src/main/desktop.ts`: guarded floating-window integrations, work-area bounds
+  in Electron device-independent pixels, and OS-managed login startup.
 - `src/main/settings.ts`: atomic local state/preferences persistence and migration.
 - `src/shared/`: settings schema/defaults and typed IPC contracts.
 - `src/preload/`: only the narrow `window.waterAssistant` bridge; no generic IPC,
@@ -236,6 +253,37 @@ exact default messages, duplicate/stale actions, persisted restarts, sleep/wake,
 active days/overnight hours, failed-write retries, legacy migration, and validation.
 Avatar tests cover playback looping, phase-fitting, reduced motion, selection
 compatibility, and PNG frame dimensions/alpha-channel format.
+Desktop tests cover negative/small work areas, macOS-only API guards, opt-in
+login registration, matching Windows executable/arguments, OS approval state,
+and isolation from system startup settings during development/tests.
+
+### Cross-platform audit and behavior
+
+Before this extension, the main process already guarded Dock and all-workspace
+calls for macOS and used Electron's portable storage APIs. The gaps were a fixed
+18px tray bitmap, no login integration, window dimensions that could exceed
+small work areas, only partial Windows installer configuration, and no CI release
+pipeline. Scheduling, timestamp reconciliation, PNG playback, context isolation
+and IPC validation were already shared and remain platform-independent.
+
+- macOS retains the floating window level, all-workspace/full-screen option and
+  hidden Dock icon. Windows uses ordinary topmost behavior and its multi-size
+  ICO tray resource; no macOS Dock/workspace/login arguments are called there.
+- Transparent, frameless, non-resizable windows and pointer forwarding remain
+  shared. Controls are interactive, with click-through elsewhere. Settings uses
+  a normal interactive window.
+- **Dragging remains disabled**, as explicitly confirmed for v1. Bottom-left/right
+  selection anchors to the primary display's **work area**, excluding menu bars,
+  Dock/taskbar. Its device-independent coordinates handle DPI scaling and negative
+  origins. Windows shrink below 360×600 only when the work area is smaller.
+  Display addition/removal, resolution/DPI/work-area changes and resume re-anchor it.
+- The tray/scheduler survive window closure; a second launch opens Settings
+  instead of starting duplicate reminders. Mac application activation also opens
+  Settings. No auto-start entry is written at first launch.
+- Login startup uses macOS login items or the Windows per-user startup registry
+  via Electron. Windows uses the installed executable path, not Squirrel's
+  `Update.exe`, with identical read/write arguments. The NSIS uninstall hook
+  removes this app's login values on real uninstall, but preserves them on upgrade.
 
 ### Build
 
@@ -251,7 +299,7 @@ Build on macOS with Xcode Command Line Tools installed (`xcode-select --install`
 Use `npm ci` to reproduce the locked dependencies, then:
 
 ```bash
-# One universal DMG for Apple Silicon and Intel (recommended)
+# One universal DMG and ZIP for Apple Silicon and Intel (recommended)
 npm run build:mac
 
 # Optional smaller, architecture-specific installers
@@ -259,7 +307,7 @@ npm run build:mac:arm64
 npm run build:mac:x64
 ```
 
-| Command           | Installer                                  | Application bundle                       |
+| Command           | DMG (matching `.zip` also generated)       | Application bundle                       |
 | ----------------- | ------------------------------------------ | ---------------------------------------- |
 | `build:mac`       | `dist/water-assistant-1.0.0-universal.dmg` | `dist/mac-universal/Water Assistant.app` |
 | `build:mac:arm64` | `dist/water-assistant-1.0.0-arm64.dmg`     | `dist/mac-arm64/Water Assistant.app`     |
@@ -299,6 +347,7 @@ This explicitly uses an ad-hoc signature, disables hardened runtime/notarization
 for the test build only, and writes
 `dist/water-assistant-1.0.0-universal-unsigned.dmg`. It is **not a notarized public
 release** and may be blocked by Gatekeeper on another Mac.
+The matching `dist/water-assistant-1.0.0-universal-unsigned.zip` is also generated.
 
 **macOS 27 DMG workaround:** electron-builder's bundled `dmgbuild` helper fails
 on this machine with `Unable to detach device cleanly / Resource busy`, even
@@ -310,6 +359,8 @@ that helper; it is not an automatic or silent fallback:
 npm run build:mac:unsigned -- --dir
 # Package that existing application using macOS hdiutil:
 npm run build:mac:dmg-native
+# Optional matching ZIP from that same prebuilt app:
+npx electron-builder --mac zip --universal --prepackaged "dist/mac-universal/Water Assistant.app" --publish never --config.mac.forceCodeSigning=false '--config.mac.artifactName=${name}-${version}-${arch}-unsigned.${ext}'
 ```
 
 For a signed release use `npm run build:mac -- --dir` before the same native
@@ -324,7 +375,8 @@ corresponding bundle path in the table.
 
 The supplied Water Assistant artwork is stored as a 1024px `build/icon.png`,
 a full-resolution `build/icon.icns`, a multi-size `build/icon.ico`, and the
-runtime/menu-bar `resources/icon.png`. The original supplied file is not needed
+runtime/menu-bar `resources/icon.png`. Windows uses the same multi-size icon as
+`resources/icon.ico`. The original supplied file is not needed
 to build. DMG metadata includes the product/version title and Applications
 shortcut. The standard electron-builder DMG also uses a warm background and
 explicit icon positions.
@@ -336,9 +388,10 @@ All **40 numbered avatar frames** are explicitly imported by Vite and copied int
 renderer bundles. The runtime icon is unpacked from ASAR for native access.
 User preferences remain writable under `userData`, never in the app bundle.
 Source files, tests, build scripts, development dependencies, source maps,
-environment files, and repository files are not shipped. The unused updater
-dependency/configuration has been removed; publishing is disabled and there
-are **no auto-updates**.
+environment files, and repository files are not shipped. electron-builder's own
+publishing is disabled (`--publish never`); the release workflow uploads installers
+only after testing. There is no updater dependency, feed or runtime update check:
+there are **no auto-updates**.
 
 **Verified locally:** the universal DMG was generated through the native command,
 its checksum and contents verified, and its application copied outside the
@@ -353,29 +406,138 @@ To install, open the DMG and drag **Water Assistant.app** to **Applications**.
 Launch it there; it lives in the menu bar and hides between reminders, so there
 is intentionally no permanent Dock icon or window.
 
-#### Other platforms
+#### Windows distribution
 
-```bash
+Build on Windows with Node.js 24 LTS and npm. Use a native x64 or arm64 host for
+testing the corresponding executable (CI provides both).
+
+```powershell
+npm ci
+npm test
+npm run build:win:x64
+npm run build:win:arm64
+# Both separate installers:
 npm run build:win
-npm run build:linux
 ```
 
-Windows/Linux distribution remains unverified.
+Production commands require a Windows code-signing certificate through `CSC_LINK`
+and `CSC_KEY_PASSWORD`, configured outside source control. For explicit unsigned
+local testing use `npm run build:win:unsigned`; it labels installers `-unsigned-setup`.
+
+| Architecture | NSIS installer                                       | Unpacked executable                           |
+| ------------ | ---------------------------------------------------- | --------------------------------------------- |
+| x64          | `dist/water-assistant-1.0.0-windows-x64-setup.exe`   | `dist/win-unpacked/water-assistant.exe`       |
+| arm64        | `dist/water-assistant-1.0.0-windows-arm64-setup.exe` | `dist/win-arm64-unpacked/water-assistant.exe` |
+
+Install on Windows 10/11 with the matching processor architecture. The assisted
+NSIS installer defaults to per-user installation, allows a directory choice,
+creates shortcuts and preserves data on uninstall. It does not launch the app
+automatically at installer completion; use the installed shortcut. Unsigned
+installers may trigger SmartScreen; signing does not immediately guarantee
+SmartScreen reputation.
+
+#### Native packaged-app tests
+
+```bash
+# macOS: copied app outside checkout; optional x64 on Apple Silicon needs Rosetta
+npm run test:packaged -- "dist/mac-universal/Water Assistant.app"
+npm run test:packaged -- "dist/mac-universal/Water Assistant.app" x64
+```
+
+```powershell
+# Windows: run on the matching native host/Node architecture
+npm run test:packaged -- "dist/win-unpacked/water-assistant.exe"
+# arm64:
+npm run test:packaged -- "dist/win-arm64-unpacked/water-assistant.exe"
+```
+
+The reusable smoke test copies the app to a temporary directory, forces an invalid
+development-server URL, uses an isolated profile, checks `file://` loading, all
+40 decoded frames, topmost/fixed window flags and transparent captured pixels,
+both screen corners, Settings, snooze/exit and exact restart persistence. It
+cleans up its own app processes/files and never changes real login registration.
+
+Manual release checks on **each OS/CPU**, beyond automation:
+
+1. Install from DMG/ZIP or NSIS and launch without a dev server.
+2. Verify visible transparency/click-through, always-on-top, all animation phases,
+   both corners, 100%/150%/200% display scaling, taskbar/Dock movement and monitor
+   unplug/reconnect. Windows cannot guarantee drawing above exclusive fullscreen
+   applications or the secure desktop.
+3. Exercise three snoozes, refusal of the fourth, confirmation, active hours,
+   sleep/wake, system-clock changes, restart and second-instance launch.
+4. From the permanent installed location, toggle launch at login; approve it
+   where required, log out/in, confirm quiet single-instance startup, then disable.
+   Verify OS-disabled startup entries show an approval warning. Verify Windows
+   upgrade preserves registration and uninstall removes it without erasing data.
+5. Test a real downloaded signed/notarized app against Gatekeeper/SmartScreen.
+
+Windows runtime and actual login/logout behavior cannot be validated on this
+macOS workstation; the workflow performs Windows installation and native smoke
+tests when run. Physical Windows x64/arm64 and signed-download manual checks
+remain necessary before declaring full production compatibility.
+
+#### GitHub Actions releases
+
+`.github/workflows/release.yml` runs on a pushed version tag or manually via
+**Actions → Desktop release → Run workflow**. The build matrix uses native
+`macos-15` (arm64), `macos-15-intel` (x64), `windows-2025` (x64), and
+`windows-11-arm` (arm64) hosted runners. These labels support public repositories;
+runner availability/policy for private repositories may differ
+([GitHub runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)).
+CI publishes separate macOS architecture files; the local universal build remains
+available. Each job installs locked dependencies, tests, lints, builds and runs
+the packaged smoke test. Windows also silently installs/uninstalls the NSIS EXE.
+
+Optional **repository Actions secrets**:
+
+| Platform | Secrets                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------ |
+| macOS    | `MAC_CSC_LINK` (base64 `.p12`), `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
+| Windows  | `WINDOWS_CSC_LINK` (base64 signing certificate), `WINDOWS_CSC_KEY_PASSWORD`                                        |
+
+For signed macOS builds the certificate **and** all notarization secrets are
+required; incomplete configuration fails explicitly. Signed macOS jobs validate
+the stapled ticket and Gatekeeper assessment. Signed Windows jobs validate
+installer Authenticode. Without a platform certificate, CI explicitly builds
+unsigned/ad-hoc test installers. **If any build is unsigned, the tag becomes a
+clearly labelled GitHub prerelease**, not a trusted stable release. A prerelease
+version tag also remains a prerelease even if all builds are signed.
+Secrets are scoped to packaging steps, passed only as masked environment
+variables, never echoed or placed in command arguments/artifacts. The release
+job alone gets `contents: write`; build jobs are read-only.
+
+After committing/pushing reviewed changes, update the version in `package.json`
+and `package-lock.json` together, then tag that exact version, for example:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The tag must match `v` + `package.json`'s version. No tag is created automatically.
+All four builds must pass before DMG, ZIP and EXE assets are uploaded to the
+tag's GitHub Release. Manual workflow runs keep downloadable Actions artifacts
+for 14 days but do **not** publish a release. This workflow has not yet been
+executed remotely from this change.
+
+Linux remains outside this distribution milestone (`npm run build:linux` is retained).
 
 ### Milestone limitations
 
 - The bundled My Pet frame pack is implemented. Arbitrary avatar
   uploads, downloadable animation packs, other reminder types, and auto-updates
   remain future work.
-- Native window dimensions are fixed; character size changes inside that window.
+- Native window dimensions are normally fixed at 360×600 and clamp to smaller
+  work areas; character size changes inside that window.
   Settings temporarily replace the pet; scheduling continues in the background.
 - Workspace/full-screen visibility depends on macOS and the foreground app.
-  Windows/Linux packaging and native interaction have not been verified.
+  Linux packaging/native interaction and Windows manual interaction remain unverified.
 - macOS bundles and a universal local-test DMG are verified. Public distribution
   still needs your Developer ID certificate and successful notarization; the
   local test installer is deliberately ad-hoc signed, not a public release.
-- One transitive Windows packaging dependency (`electron-winstaller`) had its
-  install script blocked by npm's existing policy during setup. It is not needed
-  for the macOS development milestone; Windows packaging is not verified.
+- Windows NSIS compilation, installation and native interaction are checked in
+  CI, not on this macOS workstation. No Windows runtime result is claimed until
+  those jobs and manual release checks pass.
 
 Source: [water-assistant](https://github.com/dishamehta1995/water-assistant).

@@ -66,6 +66,12 @@ export interface PetSnapshot {
   reminder: ReminderState
 }
 
+export interface LoginSettings {
+  available: boolean
+  openAtLogin: boolean
+  needsApproval: boolean
+}
+
 export const IPC = {
   snapshot: 'pet:snapshot',
   changed: 'pet:changed',
@@ -75,7 +81,9 @@ export const IPC = {
   remindNow: 'pet:remind-now',
   interactive: 'pet:interactive',
   settingsVisibility: 'pet:settings-visibility',
-  setSettingsOpen: 'pet:set-settings-open'
+  setSettingsOpen: 'pet:set-settings-open',
+  getLoginSettings: 'pet:get-login-settings',
+  setLoginSettings: 'pet:set-login-settings'
 } as const
 
 export interface WaterAssistantAPI {
@@ -87,5 +95,7 @@ export interface WaterAssistantAPI {
   setInteractive(interactive: boolean): void
   onSnapshot(listener: (snapshot: PetSnapshot) => void): () => void
   setSettingsOpen(open: boolean): Promise<void>
+  getLoginSettings(): Promise<LoginSettings>
+  setLoginSettings(enabled: boolean): Promise<LoginSettings>
   onSettingsVisibility(listener: (open: boolean) => void): () => void
 }

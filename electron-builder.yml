@@ -15,17 +15,35 @@ asarUnpack:
   - resources/**
 publish: null
 win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+  icon: build/icon.ico
   executableName: water-assistant
+  forceCodeSigning: true
 nsis:
-  artifactName: ${name}-${version}-setup.${ext}
+  include: build/installer.nsh
+  buildUniversalInstaller: false
+  artifactName: ${name}-${version}-windows-${arch}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  runAfterFinish: false
 mac:
   target:
     - target: dmg
       arch:
         - universal
+    - target: zip
+      arch:
+        - universal
+  artifactName: ${name}-${version}-${arch}.${ext}
   icon: build/icon.icns
   category: public.app-category.healthcare-fitness
   minimumSystemVersion: '13.0'

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import type { Preferences } from '../../../shared/contracts'
+import { useEffect, useState } from 'react'
+import type { LoginSettings, Preferences } from '../../../shared/contracts'
 import { MAX_SNOOZES } from '../../../shared/contracts'
 import { getAvatarSize } from '../avatar/engine'
 
@@ -10,6 +10,7 @@ interface Props {
   onClose: () => void
   onRemind: () => void
   canRemind: boolean
+  onError: (error: unknown) => void
 }
 
 const DAYS = [
@@ -36,7 +37,8 @@ export function Settings({
   onSave,
   onClose,
   onRemind,
-  canRemind
+  canRemind,
+  onError
 }: Props): React.JSX.Element {
   const [interval, setInterval] = useState(String(preferences.reminderIntervalMinutes))
   const [snooze, setSnooze] = useState(String(preferences.snoozeMinutes))
@@ -47,6 +49,34 @@ export function Settings({
   const [days, setDays] = useState(preferences.activeDays)
   const [position, setPosition] = useState(preferences.screenPosition)
   const [messages, setMessages] = useState(preferences.messages)
+  const [login, setLogin] = useState<LoginSettings | null>(null)
+  const [loginBusy, setLoginBusy] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void window.waterAssistant.getLoginSettings().then(
+      (next) => {
+        if (active) setLogin(next)
+      },
+      (error: unknown) => {
+        if (active) onError(error)
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [onError])
+
+  async function changeLogin(enabled: boolean): Promise<void> {
+    setLoginBusy(true)
+    try {
+      setLogin(await window.waterAssistant.setLoginSettings(enabled))
+    } catch (error) {
+      onError(error)
+    } finally {
+      setLoginBusy(false)
+    }
+  }
 
   return (
     <form
@@ -72,7 +102,26 @@ export function Settings({
       <header>
         <h1>Water Assistant settings</h1>
       </header>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || loginBusy}>
+        <label className="toggle">
+          Launch at login
+          <input
+            type="checkbox"
+            checked={login?.openAtLogin ?? false}
+            disabled={!login?.available}
+            onChange={(event) => void changeLogin(event.target.checked)}
+            aria-describedby="login-help"
+          />
+        </label>
+        <p className="muted" id="login-help">
+          {!login
+            ? 'Reading system startup settings…'
+            : !login.available
+              ? 'Available after installation, not in development or an isolated test profile.'
+              : login.needsApproval
+                ? 'Allow Water Assistant in system Login Items (macOS) or Startup apps (Windows).'
+                : 'Off by default. Changes apply immediately in system settings; starts quietly in the tray.'}
+        </p>
         <label className="toggle">
           Water reminders
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />

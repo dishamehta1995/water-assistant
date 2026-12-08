@@ -12,13 +12,13 @@ import {
 import { join } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import windowsIcon from '../../resources/icon.ico?asset'
 import { IPC } from '../shared/contracts'
 import type { PetSnapshot, Preferences } from '../shared/contracts'
 import { ReminderEngine } from './reminders'
 import { resolveUserDataDirectory, SettingsStore } from './settings'
+import { configureFloatingWindow, LoginIntegration, windowBounds } from './desktop'
 
-const WINDOW_WIDTH = 360
-const WINDOW_HEIGHT = 600
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let engine: ReminderEngine | undefined
@@ -62,25 +62,24 @@ function broadcast(snapshot: PetSnapshot): void {
 function keepOnScreen(): void {
   if (!mainWindow) return
   if (!engine) return
-  const { x, y } = positionFor(engine.getSnapshot().preferences)
+  const next = positionFor(engine.getSnapshot().preferences)
   const bounds = mainWindow.getBounds()
-  if (x !== bounds.x || y !== bounds.y) mainWindow.setPosition(x, y)
+  if (
+    next.x !== bounds.x ||
+    next.y !== bounds.y ||
+    next.width !== bounds.width ||
+    next.height !== bounds.height
+  )
+    mainWindow.setBounds(next)
 }
 
-function positionFor(preferences: Preferences): { x: number; y: number } {
-  const { side } = preferences.screenPosition
-  const area = screen.getPrimaryDisplay().workArea
-  return {
-    x: side === 'right' ? Math.max(area.x, area.x + area.width - WINDOW_WIDTH) : area.x,
-    y: Math.max(area.y, area.y + area.height - WINDOW_HEIGHT)
-  }
+function positionFor(preferences: Preferences): Electron.Rectangle {
+  return windowBounds(screen.getPrimaryDisplay().workArea, preferences.screenPosition.side)
 }
 
 function createWindow(): void {
   if (!engine) throw new Error('Water Assistant services must start before its window.')
   const window = new BrowserWindow({
-    width: WINDOW_WIDTH,
-    height: WINDOW_HEIGHT,
     ...positionFor(engine.getSnapshot().preferences),
     show: false,
     frame: false,
@@ -104,10 +103,7 @@ function createWindow(): void {
   mainWindow = window
   windowReady = false
   keepOnScreen()
-  window.setAlwaysOnTop(true, 'floating')
-  if (process.platform === 'darwin') {
-    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-  }
+  configureFloatingWindow(window, process.platform)
   window.setIgnoreMouseEvents(true, { forward: true })
   window.once('ready-to-show', () => {
     windowReady = true
@@ -179,6 +175,12 @@ if (!app.requestSingleInstanceLock()) {
         onError: reportError
       })
       const reminderEngine = engine
+      const login = new LoginIntegration(
+        app,
+        process.platform,
+        process.execPath,
+        app.commandLine.hasSwitch('user-data-dir')
+      )
 
       function trusted(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): void {
         if (
@@ -210,8 +212,6 @@ if (!app.requestSingleInstanceLock()) {
         reminderEngine.updatePreferences(value)
         const preferences = reminderEngine.getSnapshot().preferences
         if (JSON.stringify(previous) !== JSON.stringify(preferences.screenPosition)) {
-          const { x, y } = positionFor(preferences)
-          mainWindow?.setPosition(x, y)
           keepOnScreen()
         }
         return reminderEngine.getSnapshot()
@@ -232,6 +232,13 @@ if (!app.requestSingleInstanceLock()) {
         if (typeof value !== 'boolean') throw new Error('Invalid settings visibility.')
         setSettingsOpen(value)
       })
+      handle(IPC.getLoginSettings, () => login.get())
+      handle(IPC.setLoginSettings, (value) => {
+        if (!settingsOpen || typeof value !== 'boolean') {
+          throw new Error('Open Settings to change launch at login.')
+        }
+        return login.set(value)
+      })
       ipcMain.on(IPC.interactive, (event, value: unknown) => {
         try {
           trusted(event)
@@ -248,7 +255,10 @@ if (!app.requestSingleInstanceLock()) {
       })
       createWindow()
       reminderEngine.start()
-      const trayIcon = nativeImage.createFromPath(icon).resize({ width: 18, height: 18 })
+      const trayIcon =
+        process.platform === 'win32'
+          ? windowsIcon
+          : nativeImage.createFromPath(icon).resize({ width: 18, height: 18 })
       tray = new Tray(trayIcon)
       tray.setToolTip('Water Assistant')
       tray.setContextMenu(
@@ -274,11 +284,13 @@ if (!app.requestSingleInstanceLock()) {
       powerMonitor.on('resume', () => {
         try {
           reminderEngine.resume()
+          keepOnScreen()
         } catch (error) {
           reportError(error)
         }
       })
       screen.on('display-metrics-changed', keepOnScreen)
+      screen.on('display-added', keepOnScreen)
       screen.on('display-removed', keepOnScreen)
       if (settingsOpen) setSettingsOpen(true)
     })
@@ -287,6 +299,10 @@ if (!app.requestSingleInstanceLock()) {
       app.quit()
     })
 }
+
+app.on('activate', () => setSettingsOpen(true))
+// Keep the tray and scheduler alive even if the native window is destroyed.
+app.on('window-all-closed', () => {})
 
 app.on('before-quit', () => {
   quitting = true

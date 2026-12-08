@@ -183,6 +183,7 @@ function App(): React.JSX.Element {
           <Settings
             preferences={snapshot.preferences}
             busy={busy}
+            onError={reportFailure}
             canRemind={snapshot.reminder.phase === 'hidden'}
             onClose={() => void changeSettings(false)}
             onRemind={() => {
