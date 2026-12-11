@@ -78,7 +78,10 @@ class Inspector {
   send(method, params = {}) {
     return new Promise((resolve, reject) => {
       const id = ++this.nextId
-      const timer = setTimeout(() => reject(new Error(`${method} timed out.`)), 20000)
+      const timeoutError = new Error(
+        `${method} timed out.${params.expression ? ` Expression: ${params.expression.slice(0, 240)}` : ''}`
+      )
+      const timer = setTimeout(() => reject(timeoutError), 20000)
       this.pending.set(id, { resolve, reject, timer })
       this.socket.send(JSON.stringify({ id, method, params }))
     })
