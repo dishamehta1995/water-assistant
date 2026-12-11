@@ -172,7 +172,12 @@ async function launch() {
     ).startsWith('file://')
   )
   await page.send('Network.enable')
-  await page.send('Page.reload', { ignoreCache: true })
+  await main.evaluate(`new Promise((resolve,reject)=>{
+    const contents=${electron}.BrowserWindow.getAllWindows()[0].webContents;
+    contents.once('did-fail-load',(_event,code,description)=>reject(new Error(code+': '+description)));
+    contents.once('did-finish-load',()=>resolve(true));
+    contents.reloadIgnoringCache();
+  })`)
   await until(() => page.evaluate('!!document.querySelector(".pet-window")'), 'renderer reload')
 }
 
@@ -204,9 +209,6 @@ try {
   }
   await launch()
   assert.equal((await snapshot()).reminder.phase, 'hidden')
-  // Windows Chromium can defer image decoding while the window is hidden.
-  await page.evaluate('window.waterAssistant.setSettingsOpen(true)')
-  await until(() => page.evaluate('!!document.querySelector(".settings-panel")'), 'Settings')
   const assets = await main.evaluate(`(()=>{
     const fs=process.mainModule.require('node:fs'),path=process.mainModule.require('node:path');
     const folder=path.join(${electron}.app.getAppPath(),'out','renderer','assets');
@@ -240,6 +242,8 @@ try {
   })()`)
   assert.equal(flags.top, true)
   assert.equal(flags.movable, false)
+  await page.evaluate('window.waterAssistant.setSettingsOpen(true)')
+  await until(() => page.evaluate('!!document.querySelector(".settings-panel")'), 'Settings')
   assert.equal((await page.evaluate('window.waterAssistant.getLoginSettings()')).available, false)
   assert(
     await page.evaluate('window.waterAssistant.setLoginSettings(true).then(()=>false,()=>true)')
