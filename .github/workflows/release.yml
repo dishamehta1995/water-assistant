@@ -111,7 +111,7 @@ jobs:
           }
           npm run test:packaged -- "$installDir/water-assistant.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Installed Windows smoke test failed.' }
-          $uninstaller = Join-Path $installDir 'Uninstall Water Assistant.exe'
+          $uninstaller = Join-Path $installDir 'Uninstall water-assistant.exe'
           $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Uninstall failed: $($process.ExitCode)" }
 
