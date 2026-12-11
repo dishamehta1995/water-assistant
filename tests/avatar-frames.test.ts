@@ -12,7 +12,7 @@ const loop: FrameSequence = {
   loop: true
 }
 
-test('My Pet preserves displayed sizes at existing size settings', () => {
+test('My Avatar preserves displayed sizes at existing size settings', () => {
   assert.equal(getAvatarSize(120), 240)
   assert.equal(getAvatarSize(180), 360)
 })
@@ -61,7 +61,7 @@ test('reduced motion freezes playback and an empty sequence fails explicitly', (
   assert.throws(() => frameIndexAt({ ...loop, frames: [] }, 0, 0, false), /must contain frames/)
 })
 
-test('preferences migrate retired Droplet selections and custom positions to My Pet at the chosen side', () => {
+test('preferences migrate retired Droplet selections and custom positions to My Avatar at the chosen side', () => {
   assert.equal(
     validatePreferences({ ...DEFAULT_PREFERENCES, selectedAvatar: 'my-pet' }).selectedAvatar,
     'my-pet'

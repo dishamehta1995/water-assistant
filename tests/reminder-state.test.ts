@@ -23,7 +23,7 @@ function arrive(state: ReminderState): ReminderState {
   return advanceReminder(waving, preferences, waving.transitionAt!, true)
 }
 
-test('My Pet has time for repeated walking cycles without changing snooze countdowns', () => {
+test('My Avatar has time for repeated walking cycles without changing snooze countdowns', () => {
   const myPet: Preferences = { ...preferences, selectedAvatar: 'my-pet' }
   const initial = initialReminder(myPet, start)
   const entering = advanceReminder(initial, myPet, initial.nextReminderAt!, true)

@@ -1,5 +1,6 @@
 import type { Preferences } from './contracts'
 import { AVATAR_OPTIONS, MAX_SNOOZES } from './contracts.ts'
+import { validateCustomAvatar } from './custom-avatar.ts'
 
 export const DEFAULT_PREFERENCES: Preferences = {
   reminderIntervalMinutes: 45,
@@ -9,6 +10,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   remindersEnabled: true,
   activeHours: { enabled: false, start: '09:00', end: '18:00' },
   selectedAvatar: 'my-pet',
+  customAvatar: null,
   activeDays: [0, 1, 2, 3, 4, 5, 6],
   screenPosition: { side: 'right', x: null, y: null },
   messages: {
@@ -46,6 +48,10 @@ export function validatePreferences(value: unknown): Preferences {
   const messages = value.messages
   const selectedAvatar = value.selectedAvatar === 'droplet' ? 'my-pet' : value.selectedAvatar
   const avatar = AVATAR_OPTIONS.find((option) => option.id === selectedAvatar)
+  const customAvatar = validateCustomAvatar(value.customAvatar)
+  if (selectedAvatar === 'custom' && !customAvatar) {
+    throw new Error('Upload a custom avatar before selecting it.')
+  }
   if (
     typeof value.remindersEnabled !== 'boolean' ||
     typeof hours.enabled !== 'boolean' ||
@@ -90,6 +96,7 @@ export function validatePreferences(value: unknown): Preferences {
     remindersEnabled: value.remindersEnabled,
     activeHours: { enabled: hours.enabled, start: hours.start, end: hours.end },
     selectedAvatar: avatar.id,
+    customAvatar,
     activeDays: [...value.activeDays],
     screenPosition: {
       side: position.side,

@@ -8,8 +8,7 @@
 .pet-stage {
   position: absolute;
   inset: 0;
-  /* The walk artwork occupies the middle 40% of its transparent canvas. */
-  --travel: calc(var(--walk-direction) * (50% + var(--pet-size) * 0.2 + 2px));
+  --travel: calc(var(--walk-direction) * (50% + var(--pet-size) * 0.5 + 2px));
 }
 .stage-walk-in {
   animation: walk-in var(--phase-duration) linear both;
@@ -73,6 +72,14 @@ button.secondary:hover:not(:disabled) {
 }
 .frame-avatar img.is-current {
   opacity: 1;
+}
+.sprite-avatar {
+  overflow: hidden;
+}
+.sprite-avatar img {
+  inset: auto;
+  max-width: none;
+  object-fit: fill;
 }
 .frame-avatar.is-mirrored {
   transform: scaleX(-1);
@@ -148,13 +155,45 @@ button.secondary:hover:not(:disabled) {
   max-height: calc(100% - 24px);
   overflow-y: auto;
 }
+.settings-panel header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 16px;
+  background: var(--color-surface);
+}
+.settings-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.settings-brand img {
+  flex-shrink: 0;
+  object-fit: contain;
+}
 .settings-panel h1 {
-  margin: 0 0 20px;
+  margin: 0;
   font-family: var(--font-serif);
   font-size: 23px;
   font-weight: 400;
   letter-spacing: -0.05em;
   line-height: 1.1;
+}
+.minimize-settings {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  font-size: 20px;
+  line-height: 1;
 }
 .settings-panel fieldset {
   border: 0;

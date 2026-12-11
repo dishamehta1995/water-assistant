@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { PetSnapshot } from '../../shared/contracts'
+import type { AvatarContent } from '../../shared/custom-avatar'
 import { Avatar } from './avatar/Avatar'
-import { preloadWalkingFrames } from './avatar/my-pet'
+import { preloadDefaultAvatar } from './avatar/my-pet'
 import { getAvatarSize, getPresentation } from './avatar/engine'
 import { Settings } from './components/Settings'
 
 function ReminderPet({
   snapshot,
+  customContent,
   busy,
   onDrink,
   onSnooze,
   onError
 }: {
   snapshot: PetSnapshot
+  customContent: AvatarContent | null
   busy: boolean
   onDrink: () => void
   onSnooze: () => void
@@ -30,9 +33,8 @@ function ReminderPet({
     '--phase-duration': `${duration}ms`,
     '--phase-delay': `${-elapsed}ms`,
     '--pet-size': `${size}px`,
-    '--avatar-head-inset': `${(44 * size) / 512}px`,
-    // Keep the PNG pack's 22px ground padding below the window edge.
-    '--avatar-bottom': `${(-22 * size) / 512}px`,
+    '--avatar-head-inset': '0px',
+    '--avatar-bottom': '0px',
     '--avatar-footroom': '0px'
   } as CSSProperties
   return (
@@ -79,6 +81,7 @@ function ReminderPet({
       )}
       <Avatar
         avatar={preferences.selectedAvatar}
+        customContent={customContent}
         animation={presentation.animation}
         size={preferences.characterSize}
         phaseStartedAt={reminder.phaseStartedAt}
@@ -100,6 +103,7 @@ function App(): React.JSX.Element {
   )
   const [busy, setBusy] = useState(false)
   const actionPending = useRef(false)
+  const [customPack, setCustomPack] = useState<{ id: string; content: AvatarContent } | null>(null)
   const acceptSnapshot = useCallback((next: PetSnapshot) => {
     setSnapshot((previous) => (!previous || next.revision >= previous.revision ? next : previous))
   }, [])
@@ -109,9 +113,28 @@ function App(): React.JSX.Element {
     setError(failure instanceof Error ? failure.message : 'Something went wrong. Please try again.')
   }, [])
 
+  const customAvatar = snapshot?.preferences.customAvatar
+  const customId = customAvatar?.id
+  const customName = customAvatar?.name
+  useEffect(() => {
+    if (!customId || !customName) return
+    let active = true
+    void window.waterAssistant.getAvatarContent({ id: customId, name: customName }).then(
+      (content) => {
+        if (active) setCustomPack({ id: customId, content })
+      },
+      (failure: unknown) => {
+        if (active) reportFailure(failure)
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [customId, customName, reportFailure])
+
   useEffect(() => {
     if (!window.waterAssistant) return
-    void preloadWalkingFrames().catch(reportFailure)
+    void preloadDefaultAvatar().catch(reportFailure)
     let active = true
     const unsubscribe = window.waterAssistant.onSnapshot(acceptSnapshot)
     const unsubscribeSettings = window.waterAssistant.onSettingsVisibility(setSettingsOpen)
@@ -203,6 +226,7 @@ function App(): React.JSX.Element {
             <ReminderPet
               key={`${reminder.reminderId}:${reminder.phase}:${reminder.phaseStartedAt}`}
               snapshot={snapshot}
+              customContent={customPack && customPack.id === customId ? customPack.content : null}
               busy={busy}
               onDrink={() => void run(() => window.waterAssistant.drink(reminder.reminderId))}
               onSnooze={() => void run(() => window.waterAssistant.snooze(reminder.reminderId))}

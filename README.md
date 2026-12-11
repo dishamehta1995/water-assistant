@@ -1,5 +1,7 @@
 # Water Assistant
 
+<img src="resources/icon.png" alt="Water Assistant logo" width="96" />
+
 A small, local-only desktop hydration companion for macOS and Windows. It stays hidden until
 a water reminder is due, walks in, waves a bottle, and leaves after your response.
 
@@ -65,6 +67,9 @@ remain interactive.
 - The pet and its native window are hidden between reminders. Use the menu-bar
   tray to open **Settings**, **Remind me now**, or **Quit Water Assistant**. The Dock icon
   remains hidden. There is no permanent desktop toolbar.
+- The **-** (Minimize) button at the top of Settings hides it to the tray without losing unsaved
+  edits. Choose **Settings** from the tray to restore it. Reminders continue to
+  be scheduled, but the window stays hidden until you restore or close Settings.
 - On Windows, use the notification-area/system tray (possibly under the hidden
   icons arrow). The assistant has no permanent taskbar button.
 - **Launch at login** is opt-in and off for a new installation. Install/move the
@@ -94,14 +99,14 @@ remain interactive.
 - Settings support interval (1–1440 minutes), snooze duration (1–240 minutes),
   allowed snoozes (0–100; default 3), avatar size
   (160–360px), enabled/disabled, active days/hours, screen position, and six custom
-  messages. **My Pet** is the default and only avatar. Existing Droplet selections
-  migrate to My Pet without resetting reminders or other preferences. Avatar
-  uploads are planned, not implemented.
+  messages. **My Avatar** is the default avatar. Use **Upload sprite sheet PNG**
+  to import your own animated PNG sheet, then **Save** to apply it. The Avatar
+  selector switches between your custom pack and My Avatar. Existing Droplet selections
+  migrate to My Avatar without resetting reminders or other preferences.
 - Messages are plain text (1–160 characters). `{snoozeMinutes}` expands to the
   duration of the last accepted snooze. Defaults use exactly the wording above;
   changing the snooze setting changes the button and actual duration.
-- The hand-drawn oval speech bubble sits close to the visible head, accounting
-  for transparent PNG padding. Compact actions stay in one row. The small
+- The hand-drawn oval speech bubble sits above the avatar's canvas. Compact actions stay in one row. The small
   bubble contains only the reminder and its actions; Settings are available from
   the menu-bar tray. Long custom messages scroll
   inside the oval. The bubble disappears as soon as walking out begins.
@@ -144,9 +149,11 @@ data. An explicit `--user-data-dir` always takes precedence, including for tests
 On Windows, new installations normally use `%APPDATA%\Water Assistant`.
 Paths come from `app.getPath('userData')`, not hard-coded macOS directories.
 The same legacy-directory migration applies on Windows. The installer does not
-erase preferences on uninstall. Custom uploads remain deferred to v2; there
-are no writable custom assets in the app bundle. Future private avatar copies
-belong under `path.join(app.getPath('userData'), 'avatars')` on each platform.
+erase preferences on uninstall. Imported avatar packs are copied as private JSON
+files containing PNG data under `path.join(app.getPath('userData'), 'avatars')`.
+The original file or folder is not needed after importing; nothing is uploaded to a server
+or written into the app bundle. Imported packs remain locally stored even if you
+close Settings without saving or replace a pack later.
 Existing `preferences.json`
 is migrated on first launch without modifying the legacy file. Storage failures
 are reported; failed writes consume neither an action nor a snooze. Invalid files
@@ -173,8 +180,10 @@ prompt after two snoozes becomes an actionable prompt, allowing the third snooze
   filesystem, Node.js, or Electron API is exposed.
 - `src/renderer/src/avatar/engine.ts`: presentation mapping for all eight visual
   states and message selection, independent of timing and scheduling.
-- `src/renderer/src/avatar/Avatar.tsx`: avatar component registry and a
-  non-interactive wrapper for the bundled PNG character. The visual contract
+- `src/main/avatars.ts`: bounded sprite-sheet imports and private avatar-pack storage,
+  with read compatibility for previously saved frame packs.
+- `src/renderer/src/avatar/Avatar.tsx`: a non-interactive wrapper for bundled and
+  custom PNG characters. The visual contract
   remains separate from reminder scheduling.
 - `src/renderer/src/avatar/FrameAvatar.tsx`: frame playback and active-sequence
   preloading. Playback follows phase timestamps, stops on unmount, and respects
@@ -190,31 +199,73 @@ navigation/popups, and a content security policy.
 
 ### Bundled PNG avatar
 
-The forty numbered frames live under `src/renderer/src/assets/avatars/my-pet/`.
-My Pet is selected automatically. Choose **Remind me now** from the tray to
-preview the character.
+The default **My Avatar** uses the supplied adventurer sprite sheet at
+`src/renderer/src/assets/avatars/my-avatar.png`. It is already bundled: users
+do not need to create an avatar folder or download separate frames. Choose
+**Remind me now** from the tray to preview it. The app icon/logo remains separate.
 
-`src/renderer/src/avatar/my-pet.ts` explicitly imports the required numbered PNGs
-and configures playback. Missing files fail the build; extra sprite sheets and
-macOS metadata files are not imported or bundled. Original artwork is not modified.
+The supplied sheet is 1024 × 768 with 128px cells. It is rendered directly from
+one PNG without slicing, enlarging the source file, or reprocessing its artwork.
+`src/renderer/src/avatar/sequences.ts` maps each animation to its row and valid
+columns. The earlier numbered source artwork is retained but no longer imported
+or bundled. The internal `my-pet` preference ID is retained for compatibility.
 
-- My Pet renders at twice the saved size level (the standard 120 level displays
+### Custom animated avatars
+
+In Settings, choose **Upload sprite sheet PNG** and select a single transparent
+PNG, up to 16 MiB. Use an **8-column × 6-row** grid with square cells between
+128px and 512px: 1024 × 768 and 4096 × 3072 are both supported. Rows are played
+left-to-right with no gutters:
+
+| Row | Action | Used columns |
+| --- | --- | --- |
+| 1 | idle | 1–4 |
+| 2 | walk | 1–8 |
+| 3 | wave-bottle | 1–8 |
+| 4 | nod | 1–6 |
+| 5 | celebrate | 1–8 |
+| 6 | angry | 1–6 |
+
+Unused cells are ignored. Draw walking frames facing screen left, and the other
+actions mostly facing the viewer. Only walking is mirrored when moving right.
+The app validates PNG decoding, dimensions, and size; it cannot judge artwork
+direction, frame alignment, or animation quality.
+
+The upload picker is a standalone, movable system dialog.
+Settings automatically hides while the picker/import is active so its always-on-top
+window cannot cover the picker. It returns after selection, cancellation, or an
+import error, retaining unsaved edits.
+
+New uploads accept only a single PNG sprite sheet. Folder-based individual-frame
+uploads are no longer available. Previously saved frame packs remain readable,
+so removing the upload option does not break an existing custom avatar. Invalid
+images, incompatible grids, oversized files, and symbolic links are rejected
+without changing your saved avatar.
+
+Use matching canvas dimensions, a consistent ground baseline, and transparent
+backgrounds for smooth playback. Both walking directions share the `walk` sequence.
+All avatars use the same action timing, including phase-fitted one-shot animations
+and reduced-motion support. Frames are not automatically repositioned; align the
+artwork within each cell yourself. Choose **Save**, then **Remind me now**
+from the tray to see the imported character.
+
+- My Avatar renders at twice the saved size level (the standard 120 level displays
   at 240px). Settings show the displayed pixel size; existing size levels are retained.
-- My Pet's feet sit at the bottom edge of the pet window, compensating for the
-  PNG pack's ground padding. Its bubble stays aligned with it.
+- The avatar canvas sits at the bottom edge of the window. Its bubble stays
+  above the full cell, without assumptions about character head padding.
 - Idle, walking, and angry sequences loop. Walking targets 60ms frames, fitted to
   complete strides within each entrance/exit (five cycles at 65ms per frame in a
   2.6-second walk). Frame playback and travel use the same phase timeline.
-  Travel accounts for the window width, avatar size, and transparent canvas padding,
+  Travel accounts for the window width and full avatar canvas,
   so the character starts just off-screen rather than walking unseen for half
   the phase. Interrupted legacy walks fit complete strides to their saved duration.
   Timed walks hold the final pose until the next main-process state arrives,
-  avoiding a flash back to frame one. Walking poses are aligned by their visible
-  head position after decoding to compensate for sideways drift in generated
-  frames; source PNGs are not modified. The eight walking images are pre-decoded
-  when the renderer starts, avoiding a cold-load pause on the first entrance.
-- Active-sequence images stay mounted and are decoded before playback. Frame
-  changes use the browser's animation clock instead of swapping image URLs.
+  avoiding a flash back to frame one. The default sheet is pre-decoded when
+  the renderer starts, avoiding a cold-load pause on the first entrance.
+- Active-sequence sources are decoded before playback. Sprite-sheet animation
+  moves one image behind a cell-sized clipping container; it never stretches an
+  individual frame or displays unused cells. Legacy folder avatars swap between
+  preloaded image URLs. Playback uses the browser's animation clock.
 - Bottle waving, nodding, and celebration play once, fitted to the existing
   main-process phase duration, then hold the last frame.
 - Walking frames face left by default and are mirrored when moving right.
@@ -373,7 +424,12 @@ architecture: `npm run build:mac:dmg-native -- arm64` or `-- x64`.
 All installers are written to `dist/`; the app must already exist in the
 corresponding bundle path in the table.
 
-The supplied Water Assistant artwork is stored as a 1024px `build/icon.png`,
+The supplied glossy blue water-droplet mascot is the app's brand/logo, distinct
+from the selectable animated avatar. The Settings header, native window, tray,
+and packaged app/installer icons use this artwork. It is centered on a transparent
+square canvas without stretching or cropping.
+
+The artwork is stored as a 1024px `build/icon.png`,
 a full-resolution `build/icon.icns`, a multi-size `build/icon.ico`, and the
 runtime/menu-bar `resources/icon.png`. Windows uses the same multi-size icon as
 `resources/icon.ico`. The original supplied file is not needed
@@ -383,8 +439,8 @@ explicit icon positions.
 
 The package allowlist includes only `out/**`, `resources/**`, and application
 metadata, plus the production dependencies electron-builder resolves.
-All **40 numbered avatar frames** are explicitly imported by Vite and copied into
-`out/renderer/assets/`; shared defaults/messages are compiled into the main and
+The **single default sprite sheet** and brand logo are explicitly imported by Vite
+and copied into `out/renderer/assets/`; shared defaults/messages are compiled into the main and
 renderer bundles. The runtime icon is unpacked from ASAR for native access.
 User preferences remain writable under `userData`, never in the app bundle.
 Source files, tests, build scripts, development dependencies, source maps,
@@ -453,7 +509,7 @@ npm run test:packaged -- "dist/win-arm64-unpacked/water-assistant.exe"
 
 The reusable smoke test copies the app to a temporary directory, forces an invalid
 development-server URL, uses an isolated profile, checks `file://` loading, all
-40 decoded frames, topmost/fixed window flags and transparent captured pixels,
+40 occupied cells in the decoded sprite sheet, topmost/fixed window flags and transparent captured pixels,
 both screen corners, Settings, snooze/exit and exact restart persistence. It
 cleans up its own app processes/files and never changes real login registration.
 
@@ -525,8 +581,9 @@ Linux remains outside this distribution milestone (`npm run build:linux` is reta
 
 ### Milestone limitations
 
-- The bundled My Pet frame pack is implemented. Arbitrary avatar
-  uploads, downloadable animation packs, other reminder types, and auto-updates
+- The bundled My Avatar sprite sheet and custom single-PNG uploads are implemented.
+  Previously saved frame-folder avatars remain readable, but new folder uploads are not supported.
+  Downloadable animation packs, other reminder types, and auto-updates
   remain future work.
 - Native window dimensions are normally fixed at 360×600 and clamp to smaller
   work areas; character size changes inside that window.

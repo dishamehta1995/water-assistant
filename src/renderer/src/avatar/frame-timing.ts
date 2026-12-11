@@ -1,5 +1,11 @@
+export interface SpriteFrame {
+  source: string
+  row: number
+  column: number
+}
+
 export interface FrameSequence {
-  frames: readonly string[]
+  frames: readonly (string | SpriteFrame)[]
   frameDurationMs: number
   loop: boolean
 }

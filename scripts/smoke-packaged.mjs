@@ -204,15 +204,28 @@ try {
   const assets = await main.evaluate(`(()=>{
     const fs=process.mainModule.require('node:fs'),path=process.mainModule.require('node:path');
     const folder=path.join(${electron}.app.getAppPath(),'out','renderer','assets');
-    return fs.readdirSync(folder).filter(name=>name.endsWith('.png')).map(name=>path.join(folder,name));
+    return fs.readdirSync(folder).filter(name=>/^my-avatar-.*\\.png$/.test(name)).map(name=>path.join(folder,name));
   })()`)
-  assert.equal(assets.length, 40)
+  assert.equal(assets.length, 1)
   const urls = assets.map((path) => pathToFileURL(path).href)
   assert.equal(
     await page.evaluate(`Promise.all(${JSON.stringify(urls)}.map(async src=>{
     const image=new Image();image.src=src;await image.decode();
-    if(image.naturalWidth!==512)throw Error('Incorrect avatar frame size');
-  })).then(frames=>frames.length)`),
+    const cell=image.naturalWidth/8;
+    if(!Number.isInteger(cell)||cell<128||cell>512||image.naturalHeight!==cell*6)throw Error('Incorrect sprite-sheet grid');
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=cell;
+    const context=canvas.getContext('2d');let count=0;
+    for(const [row,frames] of [4,8,8,6,8,6].entries()){
+      for(let column=0;column<frames;column++){
+        context.clearRect(0,0,cell,cell);
+        context.drawImage(image,column*cell,row*cell,cell,cell,0,0,cell,cell);
+        const pixels=context.getImageData(0,0,cell,cell).data;
+        if(!pixels.some((value,index)=>index%4===3&&value>0))throw Error('Empty sprite frame');
+        count++;
+      }
+    }
+    return count;
+  })).then(counts=>counts.reduce((sum,count)=>sum+count,0))`),
     40
   )
   const flags = await main.evaluate(`(()=>{
@@ -244,7 +257,7 @@ try {
   await page.evaluate('window.waterAssistant.remindNow()')
   await phase('awaiting')
   await until(
-    () => page.evaluate('!!document.querySelector(".is-current")?.naturalWidth'),
+    () => page.evaluate('!!document.querySelector(".sprite-avatar .is-current")?.naturalWidth'),
     'avatar'
   )
   assert.equal(await page.evaluate('!!document.querySelector("[role=alert]")'), false)
@@ -270,7 +283,7 @@ try {
   assert.deepEqual((await snapshot()).preferences, saved.preferences)
   assert.deepEqual((await snapshot()).reminder, saved.reminder)
   console.log(
-    `PASS ${process.platform}/${targetArch}: standalone launch, 40 frames, floating transparent fixed window, both corners, Settings, snooze and restart persistence; no HTTP.`
+    `PASS ${process.platform}/${targetArch}: standalone launch, sprite sheet with 40 frames, floating transparent fixed window, both corners, Settings, snooze and restart persistence; no HTTP.`
   )
   console.log(
     'System login registration was not changed; verify opt-in login manually in an installed app.'

@@ -1,4 +1,9 @@
-export const AVATAR_OPTIONS = [{ id: 'my-pet', label: 'My Pet' }] as const
+import type { AvatarContent, CustomAvatar } from './custom-avatar'
+
+export const AVATAR_OPTIONS = [
+  { id: 'my-pet', label: 'My Avatar' },
+  { id: 'custom', label: 'Custom avatar' }
+] as const
 
 export type AvatarId = (typeof AVATAR_OPTIONS)[number]['id']
 
@@ -16,6 +21,7 @@ export interface Preferences {
     end: string
   }
   selectedAvatar: AvatarId
+  customAvatar: CustomAvatar | null
   activeDays: number[]
   screenPosition: {
     side: 'left' | 'right'
@@ -82,8 +88,11 @@ export const IPC = {
   interactive: 'pet:interactive',
   settingsVisibility: 'pet:settings-visibility',
   setSettingsOpen: 'pet:set-settings-open',
+  minimizeSettings: 'pet:minimize-settings',
   getLoginSettings: 'pet:get-login-settings',
-  setLoginSettings: 'pet:set-login-settings'
+  setLoginSettings: 'pet:set-login-settings',
+  importAvatar: 'pet:import-avatar',
+  getAvatarContent: 'pet:get-avatar-content'
 } as const
 
 export interface WaterAssistantAPI {
@@ -95,7 +104,10 @@ export interface WaterAssistantAPI {
   setInteractive(interactive: boolean): void
   onSnapshot(listener: (snapshot: PetSnapshot) => void): () => void
   setSettingsOpen(open: boolean): Promise<void>
+  minimizeSettings(): Promise<void>
   getLoginSettings(): Promise<LoginSettings>
   setLoginSettings(enabled: boolean): Promise<LoginSettings>
+  importAvatar(): Promise<CustomAvatar | null>
+  getAvatarContent(avatar: CustomAvatar): Promise<AvatarContent>
   onSettingsVisibility(listener: (open: boolean) => void): () => void
 }

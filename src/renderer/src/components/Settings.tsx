@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { LoginSettings, Preferences } from '../../../shared/contracts'
 import { MAX_SNOOZES } from '../../../shared/contracts'
 import { getAvatarSize } from '../avatar/engine'
+import logo from '../../../../resources/icon.png'
 
 interface Props {
   preferences: Preferences
@@ -51,6 +52,32 @@ export function Settings({
   const [messages, setMessages] = useState(preferences.messages)
   const [login, setLogin] = useState<LoginSettings | null>(null)
   const [loginBusy, setLoginBusy] = useState(false)
+  const [selectedAvatar, setSelectedAvatar] = useState(preferences.selectedAvatar)
+  const [customAvatar, setCustomAvatar] = useState(preferences.customAvatar)
+  const [avatarBusy, setAvatarBusy] = useState(false)
+
+  async function uploadAvatar(): Promise<void> {
+    setAvatarBusy(true)
+    try {
+      const avatar = await window.waterAssistant.importAvatar()
+      if (avatar) {
+        setCustomAvatar(avatar)
+        setSelectedAvatar('custom')
+      }
+    } catch (error) {
+      onError(error)
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  async function minimizeSettings(): Promise<void> {
+    try {
+      await window.waterAssistant.minimizeSettings()
+    } catch (error) {
+      onError(error)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -95,14 +122,29 @@ export function Settings({
           activeHours: hours,
           activeDays: days,
           screenPosition: position,
+          selectedAvatar,
+          customAvatar,
           messages
         })
       }}
     >
       <header>
-        <h1>Water Assistant settings</h1>
+        <div className="settings-brand">
+          <img src={logo} alt="" width="32" height="32" draggable={false} />
+          <h1>Water Assistant settings</h1>
+        </div>
+        <button
+          type="button"
+          className="secondary minimize-settings"
+          aria-label="Minimize settings"
+          title="Minimize to tray. Reopen Settings from the tray to restore."
+          disabled={busy || loginBusy || avatarBusy}
+          onClick={() => void minimizeSettings()}
+        >
+          <span aria-hidden="true">-</span>
+        </button>
       </header>
-      <fieldset disabled={busy || loginBusy}>
+      <fieldset disabled={busy || loginBusy || avatarBusy}>
         <label className="toggle">
           Launch at login
           <input
@@ -168,6 +210,28 @@ export function Settings({
         <p className="muted" id="snooze-limit-help">
           Per reminder cycle (0–{MAX_SNOOZES}). The next attempt after this limit must be confirmed
           instead. Set 0 to refuse every snooze.
+        </p>
+        <label>
+          Avatar
+          <select
+            value={selectedAvatar}
+            onChange={(event) => {
+              const value = event.target.value
+              if (value === 'my-pet' || value === 'custom') setSelectedAvatar(value)
+            }}
+          >
+            <option value="my-pet">My Avatar</option>
+            {customAvatar && <option value="custom">{customAvatar.name} (custom)</option>}
+          </select>
+        </label>
+        <button type="button" className="secondary" onClick={() => void uploadAvatar()}>
+          {avatarBusy ? 'Importing avatar…' : 'Upload sprite sheet PNG'}
+        </button>
+        <p className="muted">
+          One transparent PNG, 8 columns × 6 rows, with square 128–512px cells (1024 × 768 to 4096 ×
+          3072; up to 16 MiB). Rows: idle (4), walk (8), wave-bottle (8), nod (6), celebrate (8),
+          angry (6). Frames go left to right; unused cells are ignored. Walking should face left;
+          other actions face the viewer. Save to apply.
         </p>
         <label>
           Character size <span className="muted">{getAvatarSize(size)}px</span>

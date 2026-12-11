@@ -18,11 +18,15 @@ import type { PetSnapshot, Preferences } from '../shared/contracts'
 import { ReminderEngine } from './reminders'
 import { resolveUserDataDirectory, SettingsStore } from './settings'
 import { configureFloatingWindow, LoginIntegration, windowBounds } from './desktop'
+import { AvatarStore } from './avatars'
+import { validatePreferences } from '../shared/preferences'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let engine: ReminderEngine | undefined
 let settingsOpen = false
+let settingsMinimized = false
+let avatarPickerOpen = false
 let windowReady = false
 let quitting = false
 let pointerInteractive = false
@@ -40,7 +44,10 @@ function reportError(error: unknown): void {
 
 function syncVisibility(snapshot = engine?.getSnapshot()): void {
   if (!snapshot) return
-  const visible = settingsOpen || snapshot.reminder.phase !== 'hidden'
+  const visible =
+    !avatarPickerOpen &&
+    !settingsMinimized &&
+    (settingsOpen || snapshot.reminder.phase !== 'hidden')
   if (!mainWindow && visible) createWindow()
   if (!mainWindow || !windowReady) return
   if (visible) {
@@ -81,6 +88,7 @@ function createWindow(): void {
   if (!engine) throw new Error('Water Assistant services must start before its window.')
   const window = new BrowserWindow({
     ...positionFor(engine.getSnapshot().preferences),
+    icon: process.platform === 'win32' ? windowsIcon : icon,
     show: false,
     frame: false,
     transparent: true,
@@ -135,11 +143,12 @@ function createWindow(): void {
 
 function setSettingsOpen(open: boolean): void {
   settingsOpen = open
+  settingsMinimized = false
   pointerInteractive = false
   syncVisibility()
   if (!mainWindow) return
   syncPointerEvents()
-  if (open) {
+  if (open && !avatarPickerOpen) {
     mainWindow.show()
     keepOnScreen()
   }
@@ -169,6 +178,11 @@ if (!app.requestSingleInstanceLock()) {
       electronApp.setAppUserModelId('io.github.dishamehta1995.waterassistant')
       app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
       const store = new SettingsStore(app.getPath('userData'))
+      const avatars = new AvatarStore(app.getPath('userData'), (data) => {
+        const image = nativeImage.createFromBuffer(data)
+        if (image.isEmpty()) throw new Error('An avatar frame could not be decoded as a PNG image.')
+        return image.getSize()
+      })
       engine = new ReminderEngine(store.load(Date.now()), {
         persist: (data) => store.save(data),
         onChange: broadcast,
@@ -192,10 +206,10 @@ if (!app.requestSingleInstanceLock()) {
       }
 
       function handle<T>(channel: string, action: (value: unknown) => T): void {
-        ipcMain.handle(channel, (event, value: unknown) => {
+        ipcMain.handle(channel, async (event, value: unknown) => {
           try {
             trusted(event)
-            return action(value)
+            return await action(value)
           } catch (error) {
             console.error(`[Water Assistant] ${channel}`, error)
             throw error
@@ -207,9 +221,11 @@ if (!app.requestSingleInstanceLock()) {
         mainWindow?.webContents.send(IPC.settingsVisibility, settingsOpen)
         return reminderEngine.getSnapshot()
       })
-      handle(IPC.savePreferences, (value) => {
+      handle(IPC.savePreferences, async (value) => {
+        const validated = validatePreferences(value)
+        if (validated.customAvatar) await avatars.load(validated.customAvatar)
         const previous = reminderEngine.getSnapshot().preferences.screenPosition
-        reminderEngine.updatePreferences(value)
+        reminderEngine.updatePreferences(validated)
         const preferences = reminderEngine.getSnapshot().preferences
         if (JSON.stringify(previous) !== JSON.stringify(preferences.screenPosition)) {
           keepOnScreen()
@@ -232,7 +248,35 @@ if (!app.requestSingleInstanceLock()) {
         if (typeof value !== 'boolean') throw new Error('Invalid settings visibility.')
         setSettingsOpen(value)
       })
+      handle(IPC.minimizeSettings, () => {
+        if (!settingsOpen) throw new Error('Open Settings before minimizing it.')
+        settingsMinimized = true
+        syncVisibility()
+      })
       handle(IPC.getLoginSettings, () => login.get())
+      handle(IPC.importAvatar, async () => {
+        if (!settingsOpen || !mainWindow)
+          throw new Error('Open Settings to upload a custom avatar.')
+        if (avatarPickerOpen) throw new Error('The avatar file picker is already open.')
+        avatarPickerOpen = true
+        try {
+          syncVisibility()
+          // A parent makes this a fixed macOS sheet anchored to the corner-sized pet window.
+          const result = await dialog.showOpenDialog({
+            title: 'Choose an 8-column, 6-row avatar sprite sheet',
+            properties: ['openFile'],
+            filters: [{ name: 'PNG sprite sheet', extensions: ['png'] }]
+          })
+          if (result.canceled) return null
+          if (!result.filePaths[0]) throw new Error('No avatar was selected.')
+          return await avatars.importSpriteSheet(result.filePaths[0])
+        } finally {
+          avatarPickerOpen = false
+          syncVisibility()
+          if (settingsOpen && !settingsMinimized && windowReady) mainWindow?.show()
+        }
+      })
+      handle(IPC.getAvatarContent, (value) => avatars.load(value))
       handle(IPC.setLoginSettings, (value) => {
         if (!settingsOpen || typeof value !== 'boolean') {
           throw new Error('Open Settings to change launch at login.')

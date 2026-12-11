@@ -1,8 +1,12 @@
-import type { ComponentType, CSSProperties } from 'react'
+import { useMemo } from 'react'
+import type { CSSProperties } from 'react'
 import type { Preferences } from '../../../shared/contracts'
+import type { AvatarContent } from '../../../shared/custom-avatar'
 import type { AvatarAnimation } from './engine'
 import { getAvatarSize } from './engine'
 import { FrameAvatar } from './FrameAvatar'
+import { MY_PET_SEQUENCES } from './my-pet'
+import { createAvatarSequences } from './sequences'
 
 export interface CharacterProps {
   animation: Exclude<AvatarAnimation, 'hidden'>
@@ -12,12 +16,9 @@ export interface CharacterProps {
   onError: (error: Error) => void
 }
 
-const avatars: Record<Preferences['selectedAvatar'], ComponentType<CharacterProps>> = {
-  'my-pet': FrameAvatar
-}
-
 export function Avatar({
   avatar,
+  customContent,
   animation,
   size,
   phaseStartedAt,
@@ -26,6 +27,7 @@ export function Avatar({
   onError
 }: {
   avatar: Preferences['selectedAvatar']
+  customContent: AvatarContent | null
   animation: AvatarAnimation
   size: number
   phaseStartedAt: number
@@ -33,8 +35,14 @@ export function Avatar({
   side: Preferences['screenPosition']['side']
   onError: (error: Error) => void
 }): React.JSX.Element {
-  const Character = avatars[avatar]
-  if (animation === 'hidden') return <></>
+  const sequences = useMemo(
+    () =>
+      avatar === 'custom' && customContent
+        ? createAvatarSequences(customContent)
+        : MY_PET_SEQUENCES,
+    [avatar, customContent]
+  )
+  if (animation === 'hidden' || (avatar === 'custom' && !customContent)) return <></>
   return (
     <div
       className="pet-avatar"
@@ -42,8 +50,9 @@ export function Avatar({
       aria-label={`Water Assistant, ${animation}.`}
       style={{ '--pet-size': `${getAvatarSize(size)}px` } as CSSProperties}
     >
-      <Character
-        key={`${animation}:${phaseStartedAt}`}
+      <FrameAvatar
+        key={`${avatar}:${animation}:${phaseStartedAt}`}
+        sequence={sequences[animation]}
         animation={animation}
         phaseStartedAt={phaseStartedAt}
         phaseDuration={phaseDuration}

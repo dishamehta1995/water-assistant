@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CharacterProps } from './Avatar'
 import { frameIndexAt } from './frame-timing'
-import { MY_PET_SEQUENCES, walkingAnchor } from './my-pet'
+import type { FrameSequence } from './frame-timing'
+import { shouldMirrorWalking } from './sequences'
+import { SPRITE_COLUMNS, SPRITE_ROWS } from '../../../shared/custom-avatar'
 
 export function FrameAvatar({
   animation,
   phaseStartedAt,
   phaseDuration,
   side,
-  onError
-}: CharacterProps): React.JSX.Element {
-  const sequence = MY_PET_SEQUENCES[animation]
-  const walking = animation === 'walk-in' || animation === 'walk-out'
-  const [offsets, setOffsets] = useState<readonly number[]>([])
+  onError,
+  sequence
+}: CharacterProps & { sequence: FrameSequence }): React.JSX.Element {
   const [frame, setFrame] = useState(() =>
     frameIndexAt(
       sequence,
@@ -22,11 +22,12 @@ export function FrameAvatar({
     )
   )
   const errorReported = useRef(false)
-  const images = useRef<(HTMLImageElement | null)[]>([])
   const reportFailure = useCallback(() => {
     if (errorReported.current) return
     errorReported.current = true
-    onError(new Error(`Could not load My Pet's ${animation} animation. Check the avatar files.`))
+    onError(
+      new Error(`Could not load the avatar's ${animation} animation. Check the avatar files.`)
+    )
   }, [animation, onError])
 
   useEffect(() => {
@@ -49,19 +50,18 @@ export function FrameAvatar({
       request = requestAnimationFrame(update)
     }
     void Promise.all(
-      images.current.map((image) =>
-        image ? image.decode() : Promise.reject(new Error('An avatar frame was not mounted.'))
-      )
+      [
+        ...new Set(
+          sequence.frames.map((frame) => (typeof frame === 'string' ? frame : frame.source))
+        )
+      ].map(async (source) => {
+        const image = new Image()
+        image.src = source
+        await image.decode()
+      })
     )
       .then(() => {
         if (!active) return
-        if (walking) {
-          const anchors = images.current.map((image) => {
-            if (!image) throw new Error('A walking frame was not mounted.')
-            return walkingAnchor(image)
-          })
-          setOffsets(anchors.map((anchor) => anchors[0] - anchor))
-        }
         restart()
       })
       .catch((error: unknown) => {
@@ -76,27 +76,35 @@ export function FrameAvatar({
       if (request !== undefined) cancelAnimationFrame(request)
       motion.removeEventListener('change', restart)
     }
-  }, [sequence, phaseStartedAt, phaseDuration, reportFailure, walking])
+  }, [sequence, phaseStartedAt, phaseDuration, reportFailure])
 
-  const mirror = walking && (animation === 'walk-in' ? side === 'left' : side === 'right')
+  const mirror = shouldMirrorWalking(animation, side)
+  const current = sequence.frames[Math.min(frame, sequence.frames.length - 1)]
+  const sprite = typeof current !== 'string'
   return (
-    <div className={`frame-avatar${mirror ? ' is-mirrored' : ''}`} aria-hidden="true">
-      {sequence.frames.map((source, index) => (
-        <img
-          key={source}
-          ref={(image) => {
-            images.current[index] = image
-          }}
-          className={index === frame ? 'is-current' : undefined}
-          style={walking ? { transform: `translateX(${offsets[index] ?? 0}%)` } : undefined}
-          src={source}
-          alt=""
-          draggable={false}
-          decoding="sync"
-          loading="eager"
-          onError={reportFailure}
-        />
-      ))}
+    <div
+      className={`frame-avatar${sprite ? ' sprite-avatar' : ''}${mirror ? ' is-mirrored' : ''}`}
+      aria-hidden="true"
+    >
+      <img
+        className="is-current"
+        style={
+          sprite
+            ? {
+                width: `${SPRITE_COLUMNS * 100}%`,
+                height: `${SPRITE_ROWS * 100}%`,
+                left: `${-current.column * 100}%`,
+                top: `${-current.row * 100}%`
+              }
+            : undefined
+        }
+        src={sprite ? current.source : current}
+        alt=""
+        draggable={false}
+        decoding="sync"
+        loading="eager"
+        onError={reportFailure}
+      />
     </div>
   )
 }
