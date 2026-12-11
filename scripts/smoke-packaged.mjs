@@ -246,7 +246,7 @@ try {
   await until(() => page.evaluate('!!document.querySelector(".settings-panel")'), 'Settings')
   const draftInterval = await page.evaluate(`(()=>{
     const input=document.querySelector('.settings-panel input[type="number"]');
-    input.value='37';
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'37');
     input.dispatchEvent(new Event('input',{bubbles:true}));
     return input.value;
   })()`)
