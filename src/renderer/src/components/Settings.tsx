@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { LoginSettings, Preferences } from '../../../shared/contracts'
+import type { CustomAvatar } from '../../../shared/custom-avatar'
 import { MAX_SNOOZES } from '../../../shared/contracts'
 import { getAvatarSize } from '../avatar/engine'
 import logo from '../../../../resources/icon.png'
@@ -54,13 +55,39 @@ export function Settings({
   const [loginBusy, setLoginBusy] = useState(false)
   const [selectedAvatar, setSelectedAvatar] = useState(preferences.selectedAvatar)
   const [customAvatar, setCustomAvatar] = useState(preferences.customAvatar)
-  const [avatarBusy, setAvatarBusy] = useState(false)
+  const [avatars, setAvatars] = useState<CustomAvatar[]>(
+    preferences.customAvatar ? [preferences.customAvatar] : []
+  )
+  const [avatarBusy, setAvatarBusy] = useState(true)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void window.waterAssistant
+      .listAvatars()
+      .then(
+        (saved) => {
+          if (active) setAvatars(saved)
+        },
+        (error: unknown) => {
+          if (active) onError(error)
+        }
+      )
+      .finally(() => {
+        if (active) setAvatarBusy(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [onError])
 
   async function uploadAvatar(): Promise<void> {
     setAvatarBusy(true)
     try {
       const avatar = await window.waterAssistant.importAvatar()
       if (avatar) {
+        setConfirmDelete(false)
+        setAvatars((saved) => [...saved, avatar])
         setCustomAvatar(avatar)
         setSelectedAvatar('custom')
       }
@@ -76,6 +103,22 @@ export function Settings({
       await window.waterAssistant.minimizeSettings()
     } catch (error) {
       onError(error)
+    }
+  }
+
+  async function deleteAvatar(): Promise<void> {
+    if (!customAvatar) return
+    setAvatarBusy(true)
+    try {
+      await window.waterAssistant.deleteAvatar(customAvatar)
+      setAvatars((saved) => saved.filter((avatar) => avatar.id !== customAvatar.id))
+      setCustomAvatar(null)
+      setSelectedAvatar('my-pet')
+      setConfirmDelete(false)
+    } catch (error) {
+      onError(error)
+    } finally {
+      setAvatarBusy(false)
     }
   }
 
@@ -137,7 +180,7 @@ export function Settings({
           type="button"
           className="secondary minimize-settings"
           aria-label="Minimize settings"
-          title="Minimize to tray. Reopen Settings from the tray to restore."
+          title="Minimize. Restore from the Dock, taskbar, or tray Settings menu."
           disabled={busy || loginBusy || avatarBusy}
           onClick={() => void minimizeSettings()}
         >
@@ -214,19 +257,54 @@ export function Settings({
         <label>
           Avatar
           <select
-            value={selectedAvatar}
+            value={selectedAvatar === 'custom' ? customAvatar?.id : 'my-pet'}
             onChange={(event) => {
               const value = event.target.value
-              if (value === 'my-pet' || value === 'custom') setSelectedAvatar(value)
+              setConfirmDelete(false)
+              if (value === 'my-pet') {
+                setSelectedAvatar('my-pet')
+              } else {
+                const avatar = avatars.find((saved) => saved.id === value)
+                if (!avatar) {
+                  onError(new Error('The selected avatar is not available. Reopen Settings.'))
+                  return
+                }
+                setCustomAvatar(avatar)
+                setSelectedAvatar('custom')
+              }
             }}
           >
             <option value="my-pet">My Avatar</option>
-            {customAvatar && <option value="custom">{customAvatar.name} (custom)</option>}
+            {avatars.map((avatar) => (
+              <option key={avatar.id} value={avatar.id}>
+                {avatar.name} (custom)
+              </option>
+            ))}
           </select>
         </label>
         <button type="button" className="secondary" onClick={() => void uploadAvatar()}>
-          {avatarBusy ? 'Importing avatar…' : 'Upload sprite sheet PNG'}
+          {avatarBusy ? 'Working…' : 'Upload sprite sheet PNG'}
         </button>
+        {selectedAvatar === 'custom' &&
+          customAvatar &&
+          (confirmDelete ? (
+            <div role="group" aria-label="Confirm avatar deletion">
+              <p>
+                Delete “{customAvatar.name}”? This removes the saved copy immediately, not your
+                original PNG.
+              </p>
+              <button type="button" className="secondary" onClick={() => void deleteAvatar()}>
+                Delete avatar permanently
+              </button>
+              <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="secondary" onClick={() => setConfirmDelete(true)}>
+              Delete selected avatar
+            </button>
+          ))}
         <p className="muted">
           One transparent PNG, 8 columns × 6 rows, with square 128–512px cells (1024 × 768 to 4096 ×
           3072; up to 16 MiB). Rows: idle (4), walk (8), wave-bottle (8), nod (6), celebrate (8),

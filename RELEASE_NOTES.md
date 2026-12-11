@@ -1,7 +1,20 @@
-# Water Assistant 1.0.0 — Public preview
+# Water Assistant 1.0.1 — Preview
 
 An unsigned preview of a local-only desktop hydration companion for macOS and
 Windows. This is not a signed production release.
+
+The repository and downloads are private. Testers must sign in to GitHub with
+repository access.
+
+## Changes since 1.0.0
+
+- Settings now minimizes natively and can be restored from the macOS Dock or
+  Windows taskbar, as well as the tray, without losing unsaved edits.
+- Every uploaded avatar stays in the dropdown, including after app restarts.
+  Earlier uploads are recovered; missing names receive a generated label.
+- Custom avatars can be deleted with confirmation. Deletion removes only the
+  app's saved copy and safely falls back to My Avatar when needed.
+- The bundled avatar and original uploaded PNG files are never deleted.
 
 ## Included
 
@@ -9,7 +22,7 @@ Windows. This is not a signed production release.
 - A bundled 40-frame adventurer avatar, played directly from a single PNG sheet.
 - Single-PNG custom avatar uploads with local persistence and size/grid validation.
 - A droplet app icon and logo.
-- Settings minimization to the tray and restoration without losing unsaved edits.
+- Native Settings minimization and restoration without losing unsaved edits.
 - A movable upload picker that is not covered by Settings.
 - Opt-in launch at login and persisted reminder deadlines.
 
@@ -21,7 +34,8 @@ Applications or run the Windows setup EXE.
 
 The app starts quietly in the menu bar/system tray, not a permanent Dock/taskbar
 window. Choose **Settings…** to configure it or **Remind me now** to preview it.
-Restore minimized Settings from the tray. Launch at login is off by default.
+While Settings is open, it also has a Dock/taskbar entry. Restore minimized
+Settings from there or the tray. Launch at login is off by default.
 
 Verify installer hashes against `SHA256SUMS.txt`. Hashes detect corruption; they do
 not replace code signing or identify a trusted publisher.

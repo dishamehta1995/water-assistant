@@ -350,7 +350,7 @@ The existing electron-vite / electron-builder pipeline builds the main process,
 preload, and React renderer before packaging. The permanent application name is
 **Water Assistant** and its bundle ID is **`io.github.dishamehta1995.waterassistant`**.
 Keep this ID stable across future releases. The version comes from `package.json`
-(currently `1.0.0`). Electron 44 requires **macOS 13 or later**.
+(currently `1.0.1`). Electron 44 requires **macOS 13 or later**.
 
 Build on macOS with Xcode Command Line Tools installed (`xcode-select --install`).
 Use `npm ci` to reproduce the locked dependencies, then:
@@ -563,7 +563,7 @@ generates SHA-256 checksums and download links from the current package version
 and `RELEASE_NOTES.md`. To validate a downloaded/merged artifact directory:
 
 ```bash
-npm run release:prepare -- release v1.0.0
+npm run release:prepare -- release v1.0.1
 ```
 
 Tag-triggered builds create a **draft prerelease** with checksums. A maintainer
@@ -576,8 +576,8 @@ After committing/pushing reviewed changes, update the version in `package.json`
 and `package-lock.json` together, then tag that exact version, for example:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 The tag must match `v` + `package.json`'s version. No tag is created automatically.

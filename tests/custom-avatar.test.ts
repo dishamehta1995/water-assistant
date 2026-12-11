@@ -48,6 +48,61 @@ test('imports one sprite PNG and retains the original image after source removal
   assert.deepEqual(await store.load(restored.preferences.customAvatar), content)
 })
 
+test('keeps every upload selectable with its name after restart, including duplicate names', async (t) => {
+  const { directory, store } = fixture(t)
+  assert.deepEqual(await store.list(), [])
+  const path = join(directory, 'Favourite.png')
+  writeFileSync(path, spriteSheet)
+  const first = await store.importSpriteSheet(path)
+  const second = await store.importSpriteSheet(path)
+  assert.notEqual(first.id, second.id)
+  rmSync(path)
+  const restarted = new AvatarStore(directory, inspectImage)
+  const saved = await restarted.list()
+  assert.deepEqual(
+    saved,
+    [first, second].sort((a, b) => a.id.localeCompare(b.id))
+  )
+  for (const avatar of saved) {
+    assert.equal((await restarted.load(avatar)).kind, 'sprite-sheet')
+    const settings = new SettingsStore(directory)
+    const initial = settings.load(1_800_000_000_000)
+    settings.save({
+      ...initial,
+      preferences: { ...initial.preferences, selectedAvatar: 'custom', customAvatar: avatar }
+    })
+    assert.deepEqual(settings.load(1_800_000_000_001).preferences.customAvatar, avatar)
+  }
+})
+
+test('lists older uploads with the selected name or a stable fallback', async (t) => {
+  const { directory, store } = fixture(t)
+  const path = join(directory, 'Earlier.png')
+  writeFileSync(path, spriteSheet)
+  const avatar = await store.importSpriteSheet(path)
+  writeFileSync(
+    join(directory, 'avatars', `${avatar.id}.json`),
+    JSON.stringify(await store.load(avatar))
+  )
+  assert.deepEqual(await store.list(avatar), [avatar])
+  assert.deepEqual(await store.list(), [
+    { id: avatar.id, name: `Custom avatar (${avatar.id.slice(0, 8)})` }
+  ])
+})
+
+test('reports invalid saved library metadata and refuses linked entries', async (t) => {
+  const { directory, store } = fixture(t)
+  const path = join(directory, 'sprite.png')
+  writeFileSync(path, spriteSheet)
+  const avatar = await store.importSpriteSheet(path)
+  const storedPath = join(directory, 'avatars', `${avatar.id}.json`)
+  writeFileSync(storedPath, JSON.stringify({ name: 123 }))
+  await assert.rejects(store.list(), /Invalid custom avatar/)
+  rmSync(storedPath)
+  symlinkSync(path, storedPath)
+  await assert.rejects(store.list(), /Invalid stored custom avatar pack/)
+})
+
 test('accepts full-resolution sheets and rejects non-square grids, directories, links and decode errors', async (t) => {
   const { directory, store } = fixture(t)
   const path = join(directory, 'sprite.png')
@@ -136,4 +191,33 @@ test('older preferences default to the bundled avatar and custom selection needs
     () => validatePreferences({ ...old, customAvatar: { id: 'invalid', name: 'Pet' } }),
     /Invalid custom avatar/
   )
+})
+
+test('deletes only the chosen saved copy and retains other uploads and the source PNG', async (t) => {
+  const { directory, store } = fixture(t)
+  const path = join(directory, 'sprite.png')
+  writeFileSync(path, spriteSheet)
+  const first = await store.importSpriteSheet(path)
+  const second = await store.importSpriteSheet(path)
+  await store.delete(first)
+  const restarted = new AvatarStore(directory, inspectImage)
+  assert.deepEqual(await restarted.list(), [second])
+  await assert.rejects(restarted.load(first), /ENOENT/)
+  assert.equal((await restarted.load(second)).kind, 'sprite-sheet')
+  assert.deepEqual(readFileSync(path), spriteSheet)
+})
+
+test('deletion rejects bundled avatars, traversal, missing entries and symbolic links', async (t) => {
+  const { directory, store } = fixture(t)
+  await assert.rejects(store.delete(null), /No custom avatar/)
+  await assert.rejects(store.delete({ id: 'my-pet', name: 'My Avatar' }), /Invalid custom avatar/)
+  await assert.rejects(store.delete({ id: '../other', name: 'Unsafe' }), /Invalid custom avatar/)
+  const avatar = { id: randomUUID(), name: 'Missing' }
+  await assert.rejects(store.delete(avatar), /ENOENT/)
+  mkdirSync(join(directory, 'avatars'))
+  const source = join(directory, 'sprite.png')
+  writeFileSync(source, spriteSheet)
+  symlinkSync(source, join(directory, 'avatars', `${avatar.id}.json`))
+  await assert.rejects(store.delete(avatar), /Invalid stored custom avatar pack/)
+  assert.deepEqual(readFileSync(source), spriteSheet)
 })

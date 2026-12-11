@@ -5,23 +5,25 @@
 A quiet desktop companion that reminds you to drink water. A small animated avatar
 walks onto your screen, waves its bottle, and lets you confirm or snooze a reminder.
 
-**Version 1.0.0 is an unsigned public preview, not a signed production release.**
+**Version 1.0.1 is an unsigned prerelease, not a signed production release.**
 It may contain bugs, and operating systems may block its installers. No automatic
-updates are provided. Nothing is published until the release's draft is approved.
+updates are provided.
 
 ## Download and install
 
 Download installers only from this repository's
-[GitHub Releases](https://github.com/dishamehta1995/water-assistant/releases).
-If no preview is listed, installers have not been published yet.
+[v1.0.1 release page](https://github.com/dishamehta1995/water-assistant/releases/tag/v1.0.1).
+The repository is private: sign in to GitHub with an account that has repository
+access. Downloads become available after the release build passes and the draft
+is published.
 See the [preview release notes](RELEASE_NOTES.md) for limitations.
 
-| Your computer                                  | Download                                                 |
-| ---------------------------------------------- | -------------------------------------------------------- |
-| macOS 13 or later, Apple Silicon (M1 or newer) | `water-assistant-1.0.0-arm64-unsigned.dmg` or `.zip`     |
-| macOS 13 or later, Intel                       | `water-assistant-1.0.0-x64-unsigned.dmg` or `.zip`       |
-| Windows 10/11, Intel or AMD 64-bit             | `water-assistant-1.0.0-windows-x64-unsigned-setup.exe`   |
-| Windows 11, ARM64                              | `water-assistant-1.0.0-windows-arm64-unsigned-setup.exe` |
+| Your computer                                  | Download                                                                                                                                                                                                                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 13 or later, Apple Silicon (M1 or newer) | [DMG](https://github.com/dishamehta1995/water-assistant/releases/download/v1.0.1/water-assistant-1.0.1-arm64-unsigned.dmg) · [ZIP](https://github.com/dishamehta1995/water-assistant/releases/download/v1.0.1/water-assistant-1.0.1-arm64-unsigned.zip) |
+| macOS 13 or later, Intel                       | [DMG](https://github.com/dishamehta1995/water-assistant/releases/download/v1.0.1/water-assistant-1.0.1-x64-unsigned.dmg) · [ZIP](https://github.com/dishamehta1995/water-assistant/releases/download/v1.0.1/water-assistant-1.0.1-x64-unsigned.zip)     |
+| Windows 10/11, Intel or AMD 64-bit             | [Setup EXE](https://github.com/dishamehta1995/water-assistant/releases/download/v1.0.1/water-assistant-1.0.1-windows-x64-unsigned-setup.exe)                                                                                                            |
+| Windows 11, ARM64                              | [Setup EXE](https://github.com/dishamehta1995/water-assistant/releases/download/v1.0.1/water-assistant-1.0.1-windows-arm64-unsigned-setup.exe)                                                                                                          |
 
 - **macOS:** Open the DMG and drag Water Assistant into Applications, or extract
   the ZIP and move the app there. Launch it from Applications.
@@ -53,8 +55,10 @@ makes the avatar mildly annoyed and requires confirmation.
 
 ### Minimize and restore Settings
 
-The **-** button hides Settings to the tray without discarding unsaved edits.
-Click the tray/menu-bar icon and choose **Settings…** to restore it.
+The **-** button minimizes Settings without discarding unsaved edits.
+Restore it from the **macOS Dock** or **Windows taskbar**, or click the
+tray/menu-bar icon and choose **Settings…**. The Dock/taskbar entry is available
+while Settings is open, including when minimized.
 Use **Save** to apply changes or **Close** to discard unsaved changes.
 The upload picker temporarily hides Settings and restores it when finished.
 
@@ -89,6 +93,14 @@ Individual-frame folder uploads are not supported.
 
 Uploads are copied locally; the original file is not needed afterward. Select
 **My Avatar** to switch back to the bundled character.
+Each upload stays in the Avatar dropdown, including after restarting the app.
+Uploading another sprite sheet adds a choice instead of replacing earlier uploads.
+Choose any saved avatar and click **Save** to apply it. Older uploads whose names
+were not stored appear with a generated name.
+To remove one, select it and choose **Delete selected avatar**, then confirm.
+Deletion is immediate (even without Save), removes only the app's saved copy,
+and switches to **My Avatar** if the deleted avatar was in use. The bundled
+avatar cannot be deleted.
 
 ## Privacy and local data
 
@@ -110,7 +122,7 @@ Uploads are copied locally; the original file is not needed afterward. Select
 - **Nothing appears:** The avatar is intentionally hidden between reminders.
   Look for the tray icon and choose **Remind me now**. Check that reminders are
   enabled and the current time falls within your selected active days/hours.
-- **Settings disappeared:** Restore it from the tray/menu-bar icon.
+- **Settings minimized:** Restore it from the Dock/taskbar or tray/menu-bar icon.
 - **Invalid avatar:** Verify the grid above and use PNG with real transparency.
 - **Startup reports invalid saved data:** Back up the data directory before
   renaming the invalid `water-pet.json`. Do not delete it without a backup if you

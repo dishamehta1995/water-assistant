@@ -92,6 +92,8 @@ export const IPC = {
   getLoginSettings: 'pet:get-login-settings',
   setLoginSettings: 'pet:set-login-settings',
   importAvatar: 'pet:import-avatar',
+  listAvatars: 'pet:list-avatars',
+  deleteAvatar: 'pet:delete-avatar',
   getAvatarContent: 'pet:get-avatar-content'
 } as const
 
@@ -108,6 +110,8 @@ export interface WaterAssistantAPI {
   getLoginSettings(): Promise<LoginSettings>
   setLoginSettings(enabled: boolean): Promise<LoginSettings>
   importAvatar(): Promise<CustomAvatar | null>
+  listAvatars(): Promise<CustomAvatar[]>
+  deleteAvatar(avatar: CustomAvatar): Promise<PetSnapshot>
   getAvatarContent(avatar: CustomAvatar): Promise<AvatarContent>
   onSettingsVisibility(listener: (open: boolean) => void): () => void
 }

@@ -85,7 +85,7 @@ const entry = process.argv[1]
 if (entry && import.meta.url === pathToFileURL(resolve(entry)).href) {
   const [, , directory, tag] = process.argv
   if (!directory || !tag) {
-    throw new Error('Usage: npm run release:prepare -- <artifact-directory> v1.0.0')
+    throw new Error('Usage: npm run release:prepare -- <artifact-directory> v<package-version>')
   }
   await preparePreviewRelease(resolve(directory), tag)
   console.log('Prepared unsigned-preview release notes and SHA256SUMS.txt. Nothing was published.')

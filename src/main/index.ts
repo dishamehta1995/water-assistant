@@ -20,6 +20,7 @@ import { resolveUserDataDirectory, SettingsStore } from './settings'
 import { configureFloatingWindow, LoginIntegration, windowBounds } from './desktop'
 import { AvatarStore } from './avatars'
 import { validatePreferences } from '../shared/preferences'
+import { validateCustomAvatar } from '../shared/custom-avatar'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -50,6 +51,7 @@ function syncVisibility(snapshot = engine?.getSnapshot()): void {
     (settingsOpen || snapshot.reminder.phase !== 'hidden')
   if (!mainWindow && visible) createWindow()
   if (!mainWindow || !windowReady) return
+  if (settingsMinimized && !avatarPickerOpen) return
   if (visible) {
     if (!mainWindow.isVisible()) mainWindow.showInactive()
   } else {
@@ -96,6 +98,7 @@ function createWindow(): void {
     alwaysOnTop: true,
     resizable: false,
     movable: false,
+    minimizable: true,
     maximizable: false,
     fullscreenable: false,
     hasShadow: false,
@@ -118,6 +121,13 @@ function createWindow(): void {
     syncVisibility()
   })
   window.on('moved', keepOnScreen)
+  window.on('minimize', () => {
+    settingsMinimized = settingsOpen
+  })
+  window.on('restore', () => {
+    settingsMinimized = false
+    syncVisibility()
+  })
   window.on('close', (event) => {
     if (!quitting) {
       event.preventDefault()
@@ -147,6 +157,12 @@ function setSettingsOpen(open: boolean): void {
   pointerInteractive = false
   syncVisibility()
   if (!mainWindow) return
+  mainWindow.setSkipTaskbar(!open)
+  if (process.platform === 'darwin') {
+    if (open) void app.dock?.show().catch(reportError)
+    else app.dock?.hide()
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
   syncPointerEvents()
   if (open && !avatarPickerOpen) {
     mainWindow.show()
@@ -249,9 +265,9 @@ if (!app.requestSingleInstanceLock()) {
         setSettingsOpen(value)
       })
       handle(IPC.minimizeSettings, () => {
-        if (!settingsOpen) throw new Error('Open Settings before minimizing it.')
+        if (!settingsOpen || !mainWindow) throw new Error('Open Settings before minimizing it.')
         settingsMinimized = true
-        syncVisibility()
+        mainWindow.minimize()
       })
       handle(IPC.getLoginSettings, () => login.get())
       handle(IPC.importAvatar, async () => {
@@ -277,6 +293,25 @@ if (!app.requestSingleInstanceLock()) {
         }
       })
       handle(IPC.getAvatarContent, (value) => avatars.load(value))
+      handle(IPC.listAvatars, () =>
+        avatars.list(reminderEngine.getSnapshot().preferences.customAvatar)
+      )
+      handle(IPC.deleteAvatar, async (value) => {
+        if (!settingsOpen) throw new Error('Open Settings to delete a custom avatar.')
+        const avatar = validateCustomAvatar(value)
+        if (!avatar) throw new Error('No custom avatar was selected.')
+        const preferences = reminderEngine.getSnapshot().preferences
+        if (preferences.customAvatar?.id === avatar.id) {
+          // Persist the fallback before removing the file so restarts cannot select a deleted avatar.
+          reminderEngine.updatePreferences({
+            ...preferences,
+            selectedAvatar: 'my-pet',
+            customAvatar: null
+          })
+        }
+        await avatars.delete(avatar)
+        return reminderEngine.getSnapshot()
+      })
       handle(IPC.setLoginSettings, (value) => {
         if (!settingsOpen || typeof value !== 'boolean') {
           throw new Error('Open Settings to change launch at login.')

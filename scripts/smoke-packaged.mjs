@@ -244,6 +244,119 @@ try {
   assert.equal(flags.movable, false)
   await page.evaluate('window.waterAssistant.setSettingsOpen(true)')
   await until(() => page.evaluate('!!document.querySelector(".settings-panel")'), 'Settings')
+  const draftInterval = await page.evaluate(`(()=>{
+    const input=document.querySelector('.settings-panel input[type="number"]');
+    input.value='37';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    return input.value;
+  })()`)
+  await page.evaluate('window.waterAssistant.minimizeSettings()')
+  await until(
+    () => main.evaluate(`${electron}.BrowserWindow.getAllWindows()[0].isMinimized()`),
+    'native Settings minimization'
+  )
+  await snapshot()
+  assert.equal(
+    await main.evaluate(`${electron}.BrowserWindow.getAllWindows()[0].isMinimized()`),
+    true,
+    'Snapshot broadcasts must not restore minimized Settings'
+  )
+  await main.evaluate(`${electron}.BrowserWindow.getAllWindows()[0].restore(); true`)
+  await until(
+    async () =>
+      !(await main.evaluate(`${electron}.BrowserWindow.getAllWindows()[0].isMinimized()`)),
+    'native Settings restore'
+  )
+  assert.equal(
+    await page.evaluate(`document.querySelector('.settings-panel input[type="number"]').value`),
+    draftInterval,
+    'Restoring Settings must preserve unsaved edits'
+  )
+  await page.evaluate('window.waterAssistant.minimizeSettings()')
+  await page.evaluate('window.waterAssistant.setSettingsOpen(true)')
+  await until(
+    async () =>
+      !(await main.evaluate(`${electron}.BrowserWindow.getAllWindows()[0].isMinimized()`)),
+    'tray Settings restore'
+  )
+  const uploaded = []
+  for (const name of ['First avatar', 'Second avatar']) {
+    const sourcePath = join(temporary, `${name}.png`)
+    await main.evaluate(`(()=>{
+      const fs=process.mainModule.require('node:fs');
+      fs.copyFileSync(${JSON.stringify(assets[0])},${JSON.stringify(sourcePath)});
+      globalThis.smokeOpenDialog=${electron}.dialog.showOpenDialog;
+      ${electron}.dialog.showOpenDialog=async()=>({canceled:false,filePaths:[${JSON.stringify(sourcePath)}]});
+      return true;
+    })()`)
+    try {
+      await page.evaluate(`(()=>{
+        [...document.querySelectorAll('button')].find(button=>button.textContent==='Upload sprite sheet PNG').click();
+        return true;
+      })()`)
+      await until(
+        async () =>
+          (await page.evaluate('window.waterAssistant.listAvatars()')).length ===
+          uploaded.length + 1,
+        'saved avatar upload'
+      )
+      await until(
+        () =>
+          page.evaluate(
+            `document.querySelector('.settings-panel select').options.length===${uploaded.length + 2} && !document.querySelector('.settings-panel fieldset').disabled`
+          ),
+        'avatar dropdown update'
+      )
+      uploaded.push(
+        (await page.evaluate('window.waterAssistant.listAvatars()')).find(
+          (avatar) => avatar.name === name
+        )
+      )
+    } finally {
+      await main.evaluate(
+        `${electron}.dialog.showOpenDialog=globalThis.smokeOpenDialog; delete globalThis.smokeOpenDialog; true`
+      )
+    }
+  }
+  await page.evaluate(`(()=>{
+    const select=document.querySelector('.settings-panel select');
+    select.value=${JSON.stringify(uploaded[0].id)};
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+    return true;
+  })()`)
+  await page.evaluate(`document.querySelector('.settings-panel').requestSubmit(); true`)
+  await until(
+    async () => (await snapshot()).preferences.customAvatar?.id === uploaded[0].id,
+    'saved avatar selection'
+  )
+  await until(() => page.evaluate('!document.querySelector(".settings-panel")'), 'Settings save')
+  await page.evaluate('window.waterAssistant.setSettingsOpen(true)')
+  await until(
+    () =>
+      page.evaluate(
+        `!![...document.querySelectorAll('button')].find(button=>button.textContent==='Delete selected avatar') && !document.querySelector('.settings-panel fieldset').disabled`
+      ),
+    'avatar deletion controls'
+  )
+  await page.evaluate(
+    `[...document.querySelectorAll('button')].find(button=>button.textContent==='Delete selected avatar').click(); true`
+  )
+  assert.equal((await page.evaluate('window.waterAssistant.listAvatars()')).length, 2)
+  await page.evaluate(
+    `[...document.querySelectorAll('button')].find(button=>button.textContent==='Delete avatar permanently').click(); true`
+  )
+  await until(
+    async () => (await page.evaluate('window.waterAssistant.listAvatars()')).length === 1,
+    'avatar deletion'
+  )
+  assert.equal((await snapshot()).preferences.selectedAvatar, 'my-pet')
+  assert.equal((await snapshot()).preferences.customAvatar, null)
+  assert.equal(
+    await main.evaluate(
+      `process.mainModule.require('node:fs').existsSync(${JSON.stringify(join(temporary, 'First avatar.png'))})`
+    ),
+    true
+  )
   assert.equal((await page.evaluate('window.waterAssistant.getLoginSettings()')).available, false)
   assert(
     await page.evaluate('window.waterAssistant.setLoginSettings(true).then(()=>false,()=>true)')
@@ -290,8 +403,9 @@ try {
   await launch()
   assert.deepEqual((await snapshot()).preferences, saved.preferences)
   assert.deepEqual((await snapshot()).reminder, saved.reminder)
+  assert.deepEqual(await page.evaluate('window.waterAssistant.listAvatars()'), [uploaded[1]])
   console.log(
-    `PASS ${process.platform}/${targetArch}: standalone launch, sprite sheet with 40 frames, floating transparent fixed window, both corners, Settings, snooze and restart persistence; no HTTP.`
+    `PASS ${process.platform}/${targetArch}: standalone launch, 40 sprite frames, native minimize/restore, multiple avatars, confirmed deletion and fallback, both corners, snooze and restart persistence; no HTTP.`
   )
   console.log(
     'System login registration was not changed; verify opt-in login manually in an installed app.'

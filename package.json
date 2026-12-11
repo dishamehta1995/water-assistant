@@ -1,6 +1,6 @@
 {
   "name": "water-assistant",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "license": "UNLICENSED",
   "description": "A lightweight desktop companion that reminds you to drink water",

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, open, readFile, unlink } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, unlink } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import {
   AVATAR_ACTIONS,
@@ -71,7 +71,7 @@ export class AvatarStore {
     const path = join(this.directory, `${avatar.id}.json`)
     const file = await open(path, 'wx', 0o600)
     try {
-      await file.writeFile(JSON.stringify(content))
+      await file.writeFile(JSON.stringify({ ...content, name: avatar.name }))
     } catch (error) {
       await file.close()
       await unlink(path)
@@ -81,9 +81,37 @@ export class AvatarStore {
     return avatar
   }
 
-  async load(value: unknown): Promise<AvatarContent> {
-    const avatar = validateCustomAvatar(value)
-    if (!avatar) throw new Error('No custom avatar was selected.')
+  async list(current: CustomAvatar | null = null): Promise<CustomAvatar[]> {
+    let names: string[]
+    try {
+      names = await readdir(this.directory)
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []
+      throw error
+    }
+    return Promise.all(
+      names
+        .filter((name) => name.endsWith('.json'))
+        .sort()
+        .map(async (filename) => {
+          const id = filename.slice(0, -5)
+          const avatar = validateCustomAvatar({
+            id,
+            name: current?.id === id ? current.name : `Custom avatar (${id.slice(0, 8)})`
+          })
+          if (!avatar) throw new Error('Invalid stored custom avatar.')
+          const stored = await this.readStored(avatar)
+          if ('name' in stored) {
+            const metadata = validateCustomAvatar({ id, name: stored.name })
+            if (!metadata) throw new Error('Invalid stored custom avatar name.')
+            return metadata
+          }
+          return avatar
+        })
+    )
+  }
+
+  private async readStored(avatar: CustomAvatar): Promise<object> {
     const path = join(this.directory, `${avatar.id}.json`)
     const info = await lstat(path)
     if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_AVATAR_BYTES * 1.4) {
@@ -93,6 +121,24 @@ export class AvatarStore {
     if (typeof stored !== 'object' || stored === null) {
       throw new Error('Invalid stored custom avatar frames.')
     }
+    return stored
+  }
+
+  async delete(value: unknown): Promise<void> {
+    const avatar = validateCustomAvatar(value)
+    if (!avatar) throw new Error('No custom avatar was selected.')
+    const path = join(this.directory, `${avatar.id}.json`)
+    const info = await lstat(path)
+    if (!info.isFile() || info.isSymbolicLink()) {
+      throw new Error('Invalid stored custom avatar pack.')
+    }
+    await unlink(path)
+  }
+
+  async load(value: unknown): Promise<AvatarContent> {
+    const avatar = validateCustomAvatar(value)
+    if (!avatar) throw new Error('No custom avatar was selected.')
+    const stored = await this.readStored(avatar)
     if ('kind' in stored && stored.kind === 'sprite-sheet') {
       const source: unknown = Reflect.get(stored, 'source')
       if (typeof source !== 'string') throw new Error('Invalid stored sprite-sheet PNG.')
