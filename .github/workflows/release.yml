@@ -67,7 +67,7 @@ jobs:
       - name: Package unsigned macOS preview
         if: matrix.platform == 'mac'
         run: |
-          npx --no-install electron-builder --mac "--$env:TARGET_ARCH" --publish never `
+          npx --no-install electron-builder --mac dmg zip "--$env:TARGET_ARCH" --publish never `
             --config.mac.forceCodeSigning=false --config.mac.identity=- `
             --config.mac.hardenedRuntime=false --config.mac.notarize=false `
             '--config.mac.artifactName=${name}-${version}-${arch}-unsigned.${ext}' `
@@ -81,7 +81,7 @@ jobs:
       - name: Package unsigned Windows preview
         if: matrix.platform == 'windows'
         run: |
-          npx --no-install electron-builder --win "--$env:TARGET_ARCH" --publish never `
+          npx --no-install electron-builder --win nsis "--$env:TARGET_ARCH" --publish never `
             --config.win.forceCodeSigning=false `
             '--config.nsis.artifactName=${name}-${version}-windows-${arch}-unsigned-setup.${ext}'
           if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed.' }
@@ -100,10 +100,15 @@ jobs:
       - name: Install and smoke-test Windows app
         if: matrix.platform == 'windows'
         run: |
-          $installer = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = Get-Item "dist/water-assistant-$version-windows-$env:TARGET_ARCH-unsigned-setup.exe"
           $installDir = Join-Path $env:RUNNER_TEMP 'WaterAssistantInstall'
           $process = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "NSIS installation failed: $($process.ExitCode)" }
+          if (!(Test-Path "$installDir/water-assistant.exe")) {
+            Get-ChildItem $installDir -Recurse
+            throw 'The Windows installer did not create the expected application executable.'
+          }
           npm run test:packaged -- "$installDir/water-assistant.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Installed Windows smoke test failed.' }
           $uninstaller = Join-Path $installDir 'Uninstall Water Assistant.exe'
