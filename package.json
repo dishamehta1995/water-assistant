@@ -1,10 +1,19 @@
 {
   "name": "water-assistant",
   "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
   "description": "A lightweight desktop companion that reminds you to drink water",
   "main": "./out/main/index.js",
   "author": "Disha Mehta",
   "homepage": "https://github.com/dishamehta1995/water-assistant",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dishamehta1995/water-assistant.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dishamehta1995/water-assistant/issues"
+  },
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
@@ -15,6 +24,7 @@
     "dev": "electron-vite dev --watch",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "test:packaged": "node scripts/smoke-packaged.mjs",
+    "release:prepare": "node --experimental-strip-types scripts/prepare-release.ts",
     "build": "npm run typecheck && electron-vite build",
     "postinstall": "install-electron && electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir --publish never",
