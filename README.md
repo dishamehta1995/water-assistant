@@ -13,9 +13,8 @@ updates are provided.
 
 Download installers only from this repository's
 [v1.0.1 release page](https://github.com/dishamehta1995/water-assistant/releases/tag/v1.0.1).
-The repository is private: sign in to GitHub with an account that has repository
-access. Downloads become available after the release build passes and the draft
-is published.
+The repository and release downloads are public; no GitHub account is required
+to download an installer.
 See the [preview release notes](RELEASE_NOTES.md) for limitations.
 
 | Your computer                                  | Download                                                                                                                                                                                                                                                |

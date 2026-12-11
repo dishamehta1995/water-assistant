@@ -3,8 +3,8 @@
 An unsigned preview of a local-only desktop hydration companion for macOS and
 Windows. This is not a signed production release.
 
-The repository and downloads are private. Testers must sign in to GitHub with
-repository access.
+The repository and downloads are public. No GitHub account is required to download
+an installer.
 
 ## Changes since 1.0.0
 
